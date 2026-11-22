@@ -25,7 +25,7 @@ Python 3.12, uv, FastAPI, Pydantic v2, LangGraph (+ Postgres checkpointer), Lite
 |---|---|---|
 | Agent model | `claude-haiku-5-5` (Anthropic, via LiteLLM) | $0.10 / $0.50 per 1M tokens. Claude 5.5 models reject non-default `temperature`; leave sampling at the default and record "default" as the temperature in the version tuple. |
 | Judge model | Cheap model from a **different vendor** (Gemini Flash or GPT mini class), pinned | Exact model chosen and pricing verified at the start of Milestone 3. Must differ from the agent, run at temperature 0, and use versioned prompts (`judge-v1`). A Sonnet-class judge would be about $4 per gate run, which is over budget. |
-| Embeddings | From the judge vendor's provider (same API key) or a local model | Anthropic has no embeddings endpoint. Decide at the start of Milestone 1. |
+| Embeddings | `gemini/gemini-embedding-2` at 768 dims (L2-normalized), via LiteLLM | Anthropic has no embeddings endpoint. The dimension is fixed by `vector(768)` in `migrations/0001_kb.sql`; changing it needs a migration. |
 | "Stronger candidate" for the model-swap demo | `claude-sonnet-5-5` | Used only in demo/planted-regression runs. |
 | Hosting | Fly.io (1 shared-CPU machine) + Neon free Postgres (pgvector) | |
 | Package name | `agentgate-ci` on PyPI (`agentgate` is taken) | Import name and CLI command stay `agentgate`. |
@@ -34,7 +34,9 @@ Python 3.12, uv, FastAPI, Pydantic v2, LangGraph (+ Postgres checkpointer), Lite
 
 ## Current milestone
 
-**Kickoff done → next: Milestone 1 (Foundation: scaffold, DB, synthetic KB, FastAPI skeleton).** Update this line at the end of every milestone.
+**Milestone 1 (Foundation) done → next: Milestone 2 (reference agent: LangGraph, tools, approval, budgets, tracing).** Update this line at the end of every milestone.
+
+Local dev notes: the compose Postgres listens on `127.0.0.1:5433` (a system Postgres owns 5432). `make up`, `make ingest`, `make test`, `make test-integration` (isolated `agentgate_test` DB), `make test-live` (real Gemini), `make lint` (ruff + mypy strict incl. tests).
 
 ## Non-goals (v1, from PRD section 3)
 
