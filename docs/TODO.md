@@ -23,3 +23,16 @@ Deferred items. Each one names where it came from. Pick them up when they matter
 - **Approval is all-or-none per turn** when the model drafts several emails at once.
 - **Gemini call hangs (seen 2026-11-23 with `gemini-3.5-flash-lite`).** About 1 in 4 calls hung until the timeout, and once all 3 attempts in a row hung. Each LLM attempt is now capped at 10 s with 2 retries (`llm.py`), but a run can still end in `timeout` when the provider stalls repeatedly. **For M3/M4:** count provider failures (`llm_error`, `timeout`) as infra errors and retry or exclude those cases. Don't score them as quality regressions, or the gate will block PRs on provider noise. Track the infra-error rate per run in the report.
 - **Post-approval answer can misstate what happened** (seen live 2026-11-24): after an approved send, Gemini answered "the email has been submitted for approval" although the tool result said "Email sent". Cover this with the approval-required golden cases in M3 (answer must confirm the send), then fix in `prompts/system.md` as a measured prompt change.
+
+## From Milestone 3 (judge selection, 2026-11-24)
+
+- **Judge latency vs the 10-minute PR target (PRD user story 1).** `gemma-4-31b-it` took 30–38 s per grading call (~700 reasoning tokens). About 315 judge calls need roughly 20-way concurrency to finish in 10 minutes. The free Gemma rate limits on this key are unknown, so measure them in M3. Levers: cache judge results by (input, answer, context, judge_version); skip the judge when deterministic checks already fail; try turning Gemma thinking off.
+- **Gemma returns JSON inside a ```json fence.** The judge parser must strip fences (check DeepEval's JSON trimming).
+- **Gemini Flash availability.** Every Flash model returned 503 on 2026-11-24 for ~25 minutes on this key. Recheck before falling back to `gemini-3.8-flash` as judge.
+- **Persistent judge cache.** The judge caches identical prompts within one run only. A cache keyed by (prompt hash, judge fingerprint) in Postgres would make re-scoring an unchanged answer free across runs. Most useful once M4 runs baselines repeatedly.
+- **Refusal patterns are English-only** (`agentgate/scorers/deterministic.py`). Widen them from real answers once M7's hand labels exist.
+- **`agentgate run --version <ref>` only accepts the current checkout.** Other git refs need the M4 worktree materialization.
+- **Gemma judge throughput (measured 2026-11-24): ~4 tokens/s, 45–66 s per call, with bursts of 503s.** The judge timeout is 180 s and it retries 6 times. If full runs stay too slow for the 10-minute PR target, consider judging one repeat per case for groundedness, or a paid judge once Flash capacity recovers.
+- **M4 baseline cache must only reuse complete runs:** `status = 'completed'` and `case_limit IS NULL`. `budget_exceeded`, `failed` and `--limit` runs share version, dataset hash and judge fingerprint with full runs (M3 review). `JudgeLLM.clear_cache()` exists for reusing one judge across baseline and candidate.
+- **`-dirty` counts untracked files** (`git status --porcelain`). This is deliberate: an untracked prompt file changes the agent. Revisit if it proves noisy in CI. git runs in the config file's directory, which is the repo root today; M4's worktrees will need the agent repo's path instead.
+

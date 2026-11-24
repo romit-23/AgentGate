@@ -49,4 +49,18 @@ docker compose exec db psql -U agentgate -c 'SELECT session_id, to_addr, subject
 
 Every run returns a `trajectory` (answer, tool calls, retrieved doc ids, tokens, cost, latency, `trace_id`) and is stamped with a `version_id`: a hash of the prompt files, model, tool and retrieval config. Runs stop with a typed error (`step_limit`, `timeout`, `token_budget`, `llm_error`), never a crash. To see the step limit with the real model, set `AGENT_MAX_STEPS=2` in `.env`, run `make up`, and ask a question that needs several searches. The unit test `test_looping_model_stops_at_step_limit` proves the 8-step limit with a scripted looping model.
 
-Tests: `make test` (no network, no DB), `make test-integration` (compose DB), `make test-live` (one real agent-model call, under $0.01).
+Tests: `make test` (no network, no DB; enforced by a socket guard), `make test-integration` (compose DB), `make test-live` (one real agent call and one real judge call).
+
+## Evaluate the agent (Milestone 3)
+
+```bash
+make up && make migrate && make ingest          # stack, schema (incl. eval tables), KB
+uv run agentgate run --version HEAD --limit 5 --repeats 1   # smoke run
+uv run agentgate run --version HEAD --repeats 1             # all 50 golden cases
+```
+
+`agentgate run` scores the current checkout on `evals/datasets/golden/v1.jsonl` with the settings in `agentgate.yaml`. Each (case, repeat) runs in its own session, and email approvals follow the case's `approval` block (cases without one are rejected). Every result is scored with:
+- deterministic metrics: tool selection, retrieval recall@5, refusal correctness;
+- the pinned judge (`gemini/gemma-4-31b-it`, temperature 0, prompts `judge-v1`): answer correctness (GEval) and groundedness (Faithfulness).
+
+The command stores everything in `eval_runs` / `case_results` and prints a metrics table. Each run is stamped with the agent `version_id`, the dataset's sha256, the judge fingerprint and the git SHA. Provider failures are retried; if they persist, the case-run counts as an **infra error**. Infra errors are left out of quality metrics and shown as `infra_error_rate`, so Gemini outages don't look like regressions. The judge runs at about 4 tokens/s, so a full 50-case run takes roughly 20–60 minutes. Use `--limit` for quick checks.
