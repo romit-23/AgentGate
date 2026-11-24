@@ -50,6 +50,9 @@ def test_settings() -> Settings:
         update={
             "database_url": SecretStr(test_url),
             "migrations_dir": str(REPO_ROOT / "migrations"),
+            # Integration tests never send traces, even if .env has Langfuse keys.
+            "langfuse_public_key": None,
+            "langfuse_secret_key": None,
         }
     )
 
