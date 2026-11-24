@@ -68,6 +68,9 @@ async def test_search_then_calculator_then_answer() -> None:
     assert all(c.status == "ok" for c in t.tool_calls)
     assert t.tool_calls[1].output_preview == "499.8"
     assert t.retrieved_doc_ids == ["pricing-002", "discounts-001"]
+    assert t.tool_calls[0].doc_ids == ["pricing-002", "discounts-001"]
+    assert t.tool_calls[1].doc_ids == []
+    assert t.retrieved_context == ["Pro $49", "15%"]
     assert (t.steps, t.tokens_in, t.tokens_out) == (3, 300, 60)
     assert t.cost_usd == pytest.approx(0.003)
     # The tool result reached the model.
@@ -303,3 +306,19 @@ async def test_missing_or_repeated_tool_call_ids_are_made_unique() -> None:
     assert len(outbox.sent) == 3
     assert len({e.tool_call_id for e in outbox.sent}) == 3
     assert same_id["id"] == "call_0"  # the model's message object is not mutated
+
+
+async def test_retrieved_context_is_deduplicated_capped_and_reset_per_turn() -> None:
+    from agents.research_assistant.graph import MAX_CONTEXT_CHUNKS
+
+    search = assistant(None, tool_call("search_kb", {"query": "q"}))
+    model = ScriptedChatModel([search, search, assistant("done")])
+    runner = make_runner(model)
+    first = await runner.chat("s1", "q")
+    # The same two hits twice: kept once each.
+    assert first.trajectory.retrieved_context == ["Pro $49", "15%"]
+    assert MAX_CONTEXT_CHUNKS >= 2
+
+    model.script, model.calls = [assistant("no search this time")], []
+    second = await runner.chat("s1", "again")
+    assert second.trajectory.retrieved_context == []

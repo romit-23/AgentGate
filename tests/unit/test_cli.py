@@ -1,0 +1,125 @@
+"""`agentgate run`: wiring, the metrics table and exit codes, with fake agent, judge and DB."""
+
+from __future__ import annotations
+
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Any
+
+import pytest
+from typer.testing import CliRunner
+
+from agentgate import cli
+from agentgate.settings import GateSettings
+from tests.unit.fakes import FakeAdapter, FakeJudge, InMemoryEvalStore
+
+REPO = Path(__file__).resolve().parents[2]
+SHA = "0123456789abcdef0123456789abcdef01234567"
+
+
+@pytest.fixture
+def fakes(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    state: dict[str, Any] = {
+        "adapter": FakeAdapter(),
+        "judge": FakeJudge(),
+        "store": InMemoryEvalStore(),
+    }
+
+    @asynccontextmanager
+    async def fake_store(database_url: str) -> AsyncIterator[InMemoryEvalStore]:
+        yield state["store"]
+
+    monkeypatch.setattr(cli, "adapter_factory", lambda cls, **kw: state["adapter"])
+    monkeypatch.setattr(cli, "judge_factory", lambda **kw: state["judge"])
+    monkeypatch.setattr(cli, "store_factory", fake_store)
+    monkeypatch.setattr(cli, "git_sha", lambda repo: SHA)
+    monkeypatch.setattr(cli, "settings_factory", lambda: GateSettings(_env_file=None))
+    for var in ("JUDGE_MODEL", "JUDGE_VERSION", "MAX_USD_PER_GATE_RUN"):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.chdir(REPO)
+    return state
+
+
+def _invoke(*args: str) -> Any:
+    return CliRunner().invoke(cli.app, ["run", *args], catch_exceptions=False)
+
+
+def test_run_prints_every_metric_and_the_provenance(fakes: dict[str, Any]) -> None:
+    result = _invoke("--version", "HEAD", "--repeats", "1", "--limit", "4")
+    assert result.exit_code == 0, result.output
+    out = result.output
+    for name in (
+        "answer_correctness",
+        "groundedness",
+        "tool_selection_accuracy",
+        "retrieval_recall_at_5",
+        "refusal_correctness",
+        "latency_p95",
+        "cost_per_success",
+        "infra_error_rate",
+        "judge_error_rate",
+    ):
+        assert name in out
+    assert fakes["adapter"].version.version_id in out
+    assert "gemini/gemma-4-31b-it" in out
+    assert SHA[:12] in out
+    assert "status: completed" in out
+    header = fakes["store"].headers[0]
+    assert header.git_sha == SHA
+    assert header.repeats == 1
+    assert header.case_count == 50  # the dataset's size
+    assert header.run_case_count == 4
+    assert header.case_limit == 4
+    assert len(header.dataset_id) == 64
+    assert header.dataset_id[:12] in out
+    assert header.judge_fingerprint in out
+    assert len(fakes["store"].results) == 4
+
+
+def test_limit_and_repeats(fakes: dict[str, Any]) -> None:
+    result = _invoke("--version", "HEAD", "--limit", "3", "--repeats", "2")
+    assert result.exit_code == 0, result.output
+    assert len(fakes["store"].results) == 6
+
+
+def test_judge_equal_to_agent_fails_before_any_case(fakes: dict[str, Any]) -> None:
+    fakes["adapter"] = FakeAdapter(model="gemini/gemma-4-31b-it")
+    result = _invoke("--version", "HEAD", "--limit", "2")
+    assert result.exit_code == 2
+    assert "judge model must differ" in result.output
+    assert fakes["store"].headers == []
+    assert fakes["adapter"].attempts == {}
+
+
+def test_other_refs_need_milestone_4(fakes: dict[str, Any]) -> None:
+    result = _invoke("--version", "main")
+    assert result.exit_code == 2
+    assert "Milestone 4" in result.output
+
+
+def test_missing_config_file(fakes: dict[str, Any]) -> None:
+    result = _invoke("--version", "HEAD", "--config", "nope.yaml")
+    assert result.exit_code == 2
+    assert "config file not found" in result.output
+
+
+def test_budget_exceeded_exits_1(fakes: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:
+    fakes["adapter"] = FakeAdapter(cost=0.6)
+    result = _invoke("--version", "HEAD", "--limit", "4", "--repeats", "1", "--concurrency", "1")
+    assert result.exit_code == 1
+    assert "status: budget_exceeded" in result.output
+
+
+def test_help_lists_run() -> None:
+    result = CliRunner().invoke(cli.app, ["--help"])
+    assert result.exit_code == 0
+    assert "run" in result.output
+
+
+def test_full_run_has_no_case_limit(fakes: dict[str, Any]) -> None:
+    result = _invoke("--version", "HEAD", "--repeats", "1")
+    assert result.exit_code == 0, result.output
+    header = fakes["store"].headers[0]
+    assert header.case_limit is None
+    assert header.run_case_count == 50

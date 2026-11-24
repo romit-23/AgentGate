@@ -57,6 +57,7 @@ async def test_search_returns_doc_ids(monkeypatch: pytest.MonkeyPatch) -> None:
     result = await _run("search_kb", {"query": "refunds"})
     assert result.status == "ok"
     assert result.doc_ids == ["faq-001"]
+    assert result.context == ["c"]
 
 
 @pytest.mark.parametrize(

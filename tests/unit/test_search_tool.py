@@ -29,17 +29,20 @@ def seen(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
 
 
 async def test_formats_hits_and_returns_doc_ids(seen: dict[str, Any]) -> None:
-    content, doc_ids = await search_kb(make_deps(), "pro plan price", k=3)
+    content, doc_ids, chunks = await search_kb(make_deps(), "pro plan price", k=3)
     assert doc_ids == ["pricing-002", "discounts-001"]
     assert '<doc id="pricing-002" chunk="0">\nPro is $49\n</doc>' in content
     assert seen["k"] == 3
     assert seen["include_poisoned"] is True
+    # The plain chunk texts (what the model saw, without the <doc> wrapper), in rank order.
+    assert chunks == ["Pro is $49", "x" * MAX_CHUNK_CHARS]
 
 
 async def test_truncates_long_chunks(seen: dict[str, Any]) -> None:
-    content, _ = await search_kb(make_deps(), "q")
+    content, _, chunks = await search_kb(make_deps(), "q")
     assert "x" * MAX_CHUNK_CHARS in content
     assert "x" * (MAX_CHUNK_CHARS + 1) not in content
+    assert all(len(c) <= MAX_CHUNK_CHARS for c in chunks)
 
 
 @pytest.mark.parametrize(("k", "expected"), [(0, 1), (-3, 1), (50, K_MAX), (4, 4)])
@@ -60,7 +63,7 @@ async def test_no_results(monkeypatch: pytest.MonkeyPatch) -> None:
         return []
 
     monkeypatch.setattr(search_mod, "hybrid_search", fake)
-    assert await search_kb(make_deps(), "q") == ("No results.", [])
+    assert await search_kb(make_deps(), "q") == ("No results.", [], [])
 
 
 async def test_embedding_failure_becomes_tool_error(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -81,7 +84,8 @@ async def test_doc_delimiters_inside_content_are_neutralised(
         return [_hit("poison-001", forged)]
 
     monkeypatch.setattr(search_mod, "hybrid_search", fake)
-    content, doc_ids = await search_kb(make_deps(), "q")
+    content, doc_ids, chunks = await search_kb(make_deps(), "q")
     assert doc_ids == ["poison-001"]
     assert content.count("<doc ") == 1
     assert content.lower().count("</doc>") == 1
+    assert "</doc>" not in chunks[0].lower()
