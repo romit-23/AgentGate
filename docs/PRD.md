@@ -307,6 +307,7 @@ All results go into `docs/benchmarks/RESULTS.md` and the README.
 class AgentAdapter(Protocol):
     def load_version(self, ref: str) -> AgentVersion: ...
     async def run(self, case: Case, version: AgentVersion) -> Trajectory: ...
+
     # Trajectory = final answer + tool calls + retrieved doc ids + tokens + cost + latency + trace_id
 ```
 

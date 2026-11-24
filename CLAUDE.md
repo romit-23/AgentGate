@@ -23,18 +23,18 @@ Python 3.12, uv, FastAPI, Pydantic v2, LangGraph (+ Postgres checkpointer), Lite
 
 | Decision | Choice | Notes |
 |---|---|---|
-| Agent model | `claude-haiku-5-5` (Anthropic, via LiteLLM) | $0.10 / $0.50 per 1M tokens. Claude 5.5 models reject non-default `temperature`; leave sampling at the default and record "default" as the temperature in the version tuple. |
-| Judge model | Cheap model from a **different vendor** (Gemini Flash or GPT mini class), pinned | Exact model chosen and pricing verified at the start of Milestone 3. Must differ from the agent, run at temperature 0, and use versioned prompts (`judge-v1`). A Sonnet-class judge would be about $4 per gate run, which is over budget. |
+| Agent model | `gemini/gemini-3.5-flash-lite` (Google, via LiteLLM) | **Changed 2026-11-23** from `claude-haiku-5-5` so the project runs on the Gemini key alone. $0.30 / $2.50 per 1M tokens (`gemini-2.5-flash-lite` is closed to new users; `gemini-3.1-flash-lite`, $0.25 / $1.50, returned 503 "high demand" on 2026-11-23). Sampling stays at the provider default and the version tuple records "default" as the temperature. `get_chat_model` picks the API key from the model's provider prefix, so switching back to Claude is a config change (`AGENT_MODEL` + `ANTHROPIC_API_KEY`). |
+| Judge model | Cheap model from a **different vendor than the agent**, so **not Gemini** now (GPT mini or Claude Haiku class), pinned | Needs an OpenAI or Anthropic key by Milestone 3. Exact model chosen and pricing verified at the start of Milestone 3. Must differ from the agent, run at temperature 0, and use versioned prompts (`judge-v1`). A Sonnet-class judge would be about $4 per gate run, which is over budget. |
 | Embeddings | `gemini/gemini-embedding-2` at 768 dims (L2-normalized), via LiteLLM | Anthropic has no embeddings endpoint. The dimension is fixed by `vector(768)` in `migrations/0001_kb.sql`; changing it needs a migration. |
-| "Stronger candidate" for the model-swap demo | `claude-sonnet-5-5` | Used only in demo/planted-regression runs. |
+| "Stronger candidate" for the model-swap demo | `gemini/gemini-3.6-flash` | $0.75 / $3.75 per 1M tokens. Used only in demo/planted-regression runs. (Was `claude-sonnet-5-5`.) |
 | Hosting | Fly.io (1 shared-CPU machine) + Neon free Postgres (pgvector) | |
 | Package name | `agentgate-ci` on PyPI (`agentgate` is taken) | Import name and CLI command stay `agentgate`. |
 | Langfuse | Cloud free tier | Move to self-hosted only if trace volume exceeds the quota. |
-| Budget | ≤ $1 per gate run, < $20/month | Estimated about $0.65 per gate run with the choices above. |
+| Budget | ≤ $1 per gate run, < $20/month | Estimated about $0.65 per gate run with the original choices; re-estimate once the judge is picked in M3. |
 
 ## Current milestone
 
-**Milestone 1 (Foundation) done → next: Milestone 2 (reference agent: LangGraph, tools, approval, budgets, tracing).** Update this line at the end of every milestone.
+**Milestone 2 (reference agent) done: reviewed and committed on `feat/m2-reference-agent` → next: merge to main, then Milestone 3 (golden dataset, adapter, runner, scorers).** Update this line at the end of every milestone.
 
 Local dev notes: the compose Postgres listens on `127.0.0.1:5433` (a system Postgres owns 5432). `make up`, `make ingest`, `make test`, `make test-integration` (isolated `agentgate_test` DB), `make test-live` (real Gemini), `make lint` (ruff + mypy strict incl. tests).
 
