@@ -1,5 +1,5 @@
 # Local tools talk to the compose DB on host port 5433 (see docker-compose.yml).
-.PHONY: install test test-integration test-live lint fmt up down migrate ingest
+.PHONY: install test test-integration test-live lint fmt up down migrate ingest eval
 
 install:
 	uv sync
@@ -33,3 +33,6 @@ migrate:
 
 ingest:
 	uv run python -m agents.research_assistant.kb.ingest
+
+eval:
+	uv run agentgate run --version HEAD

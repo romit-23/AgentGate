@@ -18,7 +18,11 @@ dependencies = [
     "langgraph>=1.2",
     "langgraph-checkpoint-postgres>=3.2",
     "langfuse>=5.2",
+    "deepeval==4.3.5",
 ]
+
+[project.scripts]
+agentgate = "agentgate.cli:app"
 
 [dependency-groups]
 dev = [
@@ -55,15 +59,17 @@ strict = true
 plugins = ["pydantic.mypy"]
 
 [[tool.mypy.overrides]]
-module = ["litellm.*", "pgvector.*"]
+module = ["litellm.*", "pgvector.*", "deepeval.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
-addopts = "-m 'not integration and not live'"
+# deepeval auto-registers a pytest plugin that opens a telemetry scope per session: disable it.
+addopts = "-m 'not integration and not live' -p no:deepeval"
 markers = [
     "integration: needs the docker-compose Postgres (make up)",
     "live: calls real external APIs; run with --run-live",
+    "allows_blocked_network: unit test that deliberately trips the network guard",
 ]
