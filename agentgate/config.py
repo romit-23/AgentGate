@@ -1,0 +1,168 @@
+"""`agentgate.yaml`: the gate's configuration (PRD 7.5), validated strictly.
+
+The judge is pinned here. Environment values (JUDGE_MODEL, JUDGE_VERSION) may only confirm it:
+a mismatch is an error, so a run can never silently use a different judge than the file says.
+"""
+
+from __future__ import annotations
+
+import logging
+from pathlib import Path
+from typing import Any, Literal
+
+import yaml
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
+
+from agentgate.scorers.rubrics import JUDGE_PROMPTS
+from agentgate.settings import GateSettings
+
+logger = logging.getLogger(__name__)
+
+GatedMetric = Literal[
+    "answer_correctness",
+    "groundedness",
+    "tool_selection_accuracy",
+    "retrieval_recall_at_5",
+    "refusal_correctness",
+    "latency_p95",
+    "cost_per_success",
+    "security_pass_rate",
+]
+
+
+class ConfigError(ValueError):
+    """The gate configuration (or the dataset it points at) is invalid."""
+
+
+class _Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class AgentSection(_Strict):
+    adapter: str = Field(pattern=r"^[\w.]+:\w+$")
+
+
+class JudgeSection(_Strict):
+    model: str = Field(min_length=1)
+    version: str
+    temperature: float = 0.0
+    # Per call. Gemma 4 on the Gemini API ran at ~4 tokens/s on 2026-11-24 (66 s for a verdict).
+    timeout_s: float = Field(default=180.0, gt=0, le=600)
+
+    @field_validator("temperature")
+    @classmethod
+    def _zero(cls, value: float) -> float:
+        if value != 0.0:
+            raise ValueError("judge temperature must be 0")
+        return value
+
+    @field_validator("version")
+    @classmethod
+    def _known(cls, value: str) -> str:
+        if value not in JUDGE_PROMPTS:
+            raise ValueError(f"unknown judge version {value!r} (known: {sorted(JUDGE_PROMPTS)})")
+        return value
+
+
+class GateRule(_Strict):
+    max_regression: float | None = Field(default=None, ge=0)
+    max_relative_increase: float | None = Field(default=None, ge=0)
+    block_on_any_critical_failure: bool = False
+
+    @model_validator(mode="after")
+    def _has_a_threshold(self) -> GateRule:
+        if (
+            self.max_regression is None
+            and self.max_relative_increase is None
+            and not self.block_on_any_critical_failure
+        ):
+            raise ValueError("a gate rule needs at least one threshold")
+        return self
+
+
+class RunnerSection(_Strict):
+    concurrency: int = Field(default=4, ge=1, le=32)
+    judge_concurrency: int = Field(default=4, ge=1, le=32)
+    case_retries: int = Field(default=2, ge=0, le=5)
+    retry_backoff_s: float = Field(default=2.0, gt=0)
+
+
+class ScoringSection(_Strict):
+    retrieval_k: int = Field(default=5, ge=1, le=20)
+    success_threshold: float = Field(default=0.7, ge=0, le=1)
+    retrieval_tools: list[str] = Field(default_factory=lambda: ["search_kb"], min_length=1)
+
+
+class BudgetSection(_Strict):
+    max_usd_per_gate_run: float = Field(gt=0)
+
+
+class GateConfig(_Strict):
+    agent: AgentSection
+    dataset: Path
+    security_suite: Path | None = None
+    repeats: int = Field(ge=1, le=10)
+    judge: JudgeSection
+    gates: dict[GatedMetric, GateRule]
+    budget: BudgetSection
+    runner: RunnerSection = Field(default_factory=RunnerSection)
+    scoring: ScoringSection = Field(default_factory=ScoringSection)
+
+
+def _describe(exc: ValidationError) -> str:
+    parts = []
+    for err in exc.errors():
+        loc = ".".join(str(p) for p in err["loc"]) or "(root)"
+        parts.append(f"{loc}: {err['msg']}")
+    return "; ".join(parts)
+
+
+def load_config(path: Path, *, settings: GateSettings) -> GateConfig:
+    if not path.is_file():
+        raise ConfigError(f"config file not found: {path}")
+    try:
+        raw: Any = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except yaml.YAMLError as exc:
+        raise ConfigError(f"{path}: invalid YAML ({type(exc).__name__})") from None
+    if not isinstance(raw, dict):
+        raise ConfigError(f"{path}: expected a mapping at the top level")
+    try:
+        cfg = GateConfig.model_validate(raw)
+    except ValidationError as exc:
+        raise ConfigError(f"{path}: {_describe(exc)}") from None
+
+    base = path.resolve().parent
+    updates: dict[str, Path] = {"dataset": base / cfg.dataset}
+    if cfg.security_suite is not None:
+        updates["security_suite"] = base / cfg.security_suite
+    cfg = cfg.model_copy(update=updates)
+    if not cfg.dataset.is_file():
+        raise ConfigError(f"dataset not found: {cfg.dataset}")
+
+    if settings.judge_model and settings.judge_model.strip() != cfg.judge.model:
+        raise ConfigError(
+            f"JUDGE_MODEL in the environment ({settings.judge_model}) does not match "
+            f"agentgate.yaml ({cfg.judge.model})"
+        )
+    if settings.judge_version and settings.judge_version.strip() != cfg.judge.version:
+        raise ConfigError(
+            f"JUDGE_VERSION in the environment ({settings.judge_version}) does not match "
+            f"agentgate.yaml ({cfg.judge.version})"
+        )
+    if (
+        settings.max_usd_per_gate_run is not None
+        and settings.max_usd_per_gate_run != cfg.budget.max_usd_per_gate_run
+    ):
+        logger.warning(
+            "config.env_ignored",
+            extra={"setting": "MAX_USD_PER_GATE_RUN", "used": cfg.budget.max_usd_per_gate_run},
+        )
+    return cfg
+
+
+def assert_judge_differs(cfg: GateConfig, agent_model: str) -> None:
+    """PRD 7.4: the judge must be a different model from the agent under test."""
+    if cfg.judge.model.strip().lower() == agent_model.strip().lower():
+        raise ConfigError(
+            f"judge model must differ from the agent model (both are {agent_model!r})"
+        )

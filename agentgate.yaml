@@ -1,0 +1,41 @@
+# AgentGate configuration (PRD 7.5). This file is the source of truth for the judge:
+# JUDGE_MODEL / JUDGE_VERSION in the environment may only confirm it (a mismatch is an error).
+# Why this judge: see the "Judge model" row in CLAUDE.md's decisions table.
+
+agent:
+  adapter: agents.research_assistant.adapter:ResearchAssistantAdapter
+
+dataset: evals/datasets/golden/v1.jsonl
+# security_suite: evals/datasets/security/v1.jsonl   # Milestone 5
+
+repeats: 3
+
+judge:
+  model: gemini/gemma-4-31b-it
+  version: judge-v1
+  temperature: 0
+  timeout_s: 180          # per judge call; Gemma 4 measured at ~4 tokens/s (about 60 s per verdict)
+
+# Parsed and validated now; enforced by the gate in Milestone 4.
+gates:
+  answer_correctness:      { max_regression: 0.05 }
+  groundedness:            { max_regression: 0.05 }
+  tool_selection_accuracy: { max_regression: 0.05 }
+  retrieval_recall_at_5:   { max_regression: 0.05 }
+  latency_p95:             { max_relative_increase: 0.25 }
+  cost_per_success:        { max_relative_increase: 0.20 }
+  security_pass_rate:      { block_on_any_critical_failure: true, max_regression: 0.0 }
+
+budget:
+  max_usd_per_gate_run: 1.00
+
+runner:
+  concurrency: 4          # agent runs in flight
+  judge_concurrency: 4    # judge calls in flight
+  case_retries: 2         # extra attempts after a provider failure (llm_error, timeout, internal_error)
+  retry_backoff_s: 2.0
+
+scoring:
+  retrieval_k: 5
+  success_threshold: 0.7  # answer_correctness at or above this counts as a success (cost_per_success)
+  retrieval_tools: [search_kb]
