@@ -34,7 +34,7 @@ Python 3.12, uv, FastAPI, Pydantic v2, LangGraph (+ Postgres checkpointer), Lite
 
 ## Current milestone
 
-**Milestone 2 (reference agent) done: reviewed and committed on `feat/m2-reference-agent` → next: merge to main, then Milestone 3 (golden dataset, adapter, runner, scorers).** Update this line at the end of every milestone.
+**Milestone 2 (reference agent) done and merged to main → next: Milestone 3 (pin the Gemini judge, golden dataset, adapter, runner, scorers).** Update this line at the end of every milestone.
 
 Local dev notes: the compose Postgres listens on `127.0.0.1:5433` (a system Postgres owns 5432). `make up`, `make ingest`, `make test`, `make test-integration` (isolated `agentgate_test` DB), `make test-live` (real Gemini), `make lint` (ruff + mypy strict incl. tests).
 
