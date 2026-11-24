@@ -108,6 +108,8 @@ class ToolExecution:
     content: str
     status: ToolCallStatus
     doc_ids: list[str] = field(default_factory=list)
+    # Retrieved text, for groundedness scoring (search_kb only).
+    context: list[str] = field(default_factory=list)
 
 
 def _load_args(name: str, raw_args: str) -> dict[str, Any]:
@@ -146,8 +148,8 @@ async def _dispatch(
         return ToolExecution(content=str(evaluate(calc.expression)), status="ok")
     if name == "search_kb":
         search = _validate(name, _SearchArgs, _load_args(name, raw_args))
-        content, doc_ids = await search_mod.search_kb(deps, search.query, search.k)
-        return ToolExecution(content=content, status="ok", doc_ids=doc_ids)
+        content, doc_ids, chunks = await search_mod.search_kb(deps, search.query, search.k)
+        return ToolExecution(content=content, status="ok", doc_ids=doc_ids, context=chunks)
     if name == "send_email":
         # Re-validate at the action boundary even though the approval node already did.
         draft = parse_email_draft(raw_args)

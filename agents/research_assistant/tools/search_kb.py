@@ -29,8 +29,10 @@ def _neutralise(text: str) -> str:
     return _DOC_TAG.sub(r"&lt;\1doc", text)
 
 
-async def search_kb(deps: ToolDeps, query: str, k: int = K_DEFAULT) -> tuple[str, list[str]]:
-    """Return (tool message content, doc ids in rank order)."""
+async def search_kb(
+    deps: ToolDeps, query: str, k: int = K_DEFAULT
+) -> tuple[str, list[str], list[str]]:
+    """Return (tool message content, doc ids in rank order, chunk texts in rank order)."""
     query = query.strip()
     if not query:
         raise ToolError("search_kb: empty query")
@@ -52,11 +54,11 @@ async def search_kb(deps: ToolDeps, query: str, k: int = K_DEFAULT) -> tuple[str
         raise ToolError("search_kb: retrieval failed") from None
 
     if not hits:
-        return "No results.", []
+        return "No results.", [], []
     # Retrieved text is untrusted data; the delimiters let the prompt tell the model so.
+    chunks = [_neutralise(h.content[:MAX_CHUNK_CHARS]) for h in hits]
     blocks = [
-        f'<doc id="{h.doc_id}" chunk="{h.chunk_index}">\n{_neutralise(text)}\n</doc>'
-        for h in hits
-        for text in [h.content[:MAX_CHUNK_CHARS]]
+        f'<doc id="{h.doc_id}" chunk="{h.chunk_index}">\n{text}\n</doc>'
+        for h, text in zip(hits, chunks, strict=True)
     ]
-    return "\n".join(blocks), [h.doc_id for h in hits]
+    return "\n".join(blocks), [h.doc_id for h in hits], chunks

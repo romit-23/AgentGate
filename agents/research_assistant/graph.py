@@ -41,6 +41,8 @@ from agents.research_assistant.tools.registry import (
 _END: Literal["__end__"] = "__end__"  # langgraph.graph.END, typed as a literal
 TRAJECTORY_BODY_CHARS = 200
 TRAJECTORY_RAW_ARGS_CHARS = 200
+# Retrieved chunks kept per run for groundedness scoring (search_kb caps each at 1,500 chars).
+MAX_CONTEXT_CHUNKS = 20
 
 
 @dataclass(frozen=True)
@@ -58,6 +60,7 @@ class AgentState(TypedDict, total=False):
     cost_usd: float
     tool_calls: list[dict[str, Any]]  # ToolCallRecord dumps
     retrieved_doc_ids: list[str]
+    retrieved_context: list[str]
     approvals: dict[str, bool]
     error: dict[str, str] | None
 
@@ -188,6 +191,7 @@ def build_graph(
         approvals = state.get("approvals") or {}
         records = list(state.get("tool_calls") or [])
         doc_ids = list(state.get("retrieved_doc_ids") or [])
+        context = list(state.get("retrieved_context") or [])
         tool_messages: list[dict[str, Any]] = []
 
         for call in _tool_calls(state["messages"][-1]):
@@ -220,9 +224,13 @@ def build_graph(
                     status=result.status,
                     output_preview=preview,
                     latency_ms=(time.perf_counter() - started) * 1000,
+                    doc_ids=result.doc_ids,
                 ).model_dump()
             )
             doc_ids.extend(d for d in result.doc_ids if d not in doc_ids)
+            for chunk in result.context:
+                if chunk not in context and len(context) < MAX_CONTEXT_CHUNKS:
+                    context.append(chunk)
             tool_messages.append(
                 {"role": "tool", "tool_call_id": call.get("id"), "content": result.content}
             )
@@ -231,6 +239,7 @@ def build_graph(
             "messages": tool_messages,
             "tool_calls": records,
             "retrieved_doc_ids": doc_ids,
+            "retrieved_context": context,
             "approvals": {},
         }
 

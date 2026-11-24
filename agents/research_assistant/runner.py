@@ -35,6 +35,7 @@ _RESET: dict[str, Any] = {
     "cost_usd": 0.0,
     "tool_calls": [],
     "retrieved_doc_ids": [],
+    "retrieved_context": [],
     "approvals": {},
     "error": None,
 }
@@ -152,7 +153,14 @@ class AgentRunner:
                 case_id=case_id,
             )
 
-    async def approve(self, session_id: str, approved: bool) -> RunOutcome:
+    async def approve(
+        self,
+        session_id: str,
+        approved: bool,
+        *,
+        eval_run_id: str | None = None,
+        case_id: str | None = None,
+    ) -> RunOutcome:
         async with self._lock(session_id):
             if await self.pending(session_id) is None:
                 raise NothingPendingError(f"session {session_id} has nothing awaiting approval")
@@ -160,6 +168,8 @@ class AgentRunner:
                 session_id,
                 Command(resume={"approved": approved}),
                 trace_input={"approved": approved},
+                eval_run_id=eval_run_id,
+                case_id=case_id,
             )
 
     async def _invoke(
@@ -245,6 +255,7 @@ class AgentRunner:
             final_answer=final_answer,
             tool_calls=[ToolCallRecord.model_validate(r) for r in values.get("tool_calls", [])],
             retrieved_doc_ids=list(values.get("retrieved_doc_ids", [])),
+            retrieved_context=list(values.get("retrieved_context", [])),
             steps=int(values.get("steps", 0)),
             tokens_in=int(values.get("tokens_in", 0)),
             tokens_out=int(values.get("tokens_out", 0)),
