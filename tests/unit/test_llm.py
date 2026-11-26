@@ -109,7 +109,8 @@ async def test_provider_error_redacted(monkeypatch: pytest.MonkeyPatch) -> None:
     [
         ("gemini/gemini-3.5-flash-lite", "gem-key"),
         ("anthropic/claude-haiku-5-5", "ant-key"),
-        ("openai/gpt-x", None),
+        ("openai/gpt-x", "oa-key"),
+        ("mistral/m", None),
         ("unprefixed-model", None),
     ],
 )
@@ -119,6 +120,7 @@ def test_provider_api_key_follows_model_prefix(model: str, expected: str | None)
             "agent_model": model,
             "gemini_api_key": SecretStr("gem-key"),
             "anthropic_api_key": SecretStr("ant-key"),
+            "openai_api_key": SecretStr("oa-key"),
         }
     )
     key = provider_api_key(settings, model)

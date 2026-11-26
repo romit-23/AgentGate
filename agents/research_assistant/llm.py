@@ -12,6 +12,7 @@ import litellm
 from pydantic import SecretStr
 
 from agents.research_assistant.settings import Settings
+from agents.research_assistant.settings import provider_api_key as provider_api_key
 
 logger = logging.getLogger(__name__)
 
@@ -137,13 +138,6 @@ class LiteLLMChatModel:
             cost_usd=cost,
             model=self.model,
         )
-
-
-def provider_api_key(settings: Settings, model: str) -> SecretStr | None:
-    """The key for the model's LiteLLM provider prefix, or None (LiteLLM then uses its env)."""
-    provider = model.split("/", 1)[0] if "/" in model else ""
-    keys = {"gemini": settings.gemini_api_key, "anthropic": settings.anthropic_api_key}
-    return keys.get(provider)
 
 
 def get_chat_model(settings: Settings) -> ChatModel:

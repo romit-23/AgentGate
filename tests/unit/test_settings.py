@@ -11,7 +11,7 @@ def test_empty_env_values_fall_back_to_defaults(monkeypatch: pytest.MonkeyPatch)
     monkeypatch.setenv("EMBEDDING_MODEL", "")
     settings = Settings(_env_file=None)
     assert settings.embedding_dim == SCHEMA_EMBEDDING_DIM
-    assert settings.embedding_model == "gemini/gemini-embedding-2"
+    assert settings.embedding_model == "openai/text-embedding-3-small"
 
 
 def test_env_overrides_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -38,7 +38,7 @@ def test_agent_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
     ):
         monkeypatch.delenv(name, raising=False)
     s = Settings(_env_file=None)
-    assert s.agent_model == "gemini/gemini-3.5-flash-lite"
+    assert s.agent_model == "openai/gpt-4o-mini"
     assert s.agent_max_steps == 8
     assert s.agent_timeout_seconds == 30
     assert s.agent_max_tokens_per_run == 20_000

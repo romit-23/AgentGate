@@ -11,10 +11,10 @@ dataset: evals/datasets/golden/v1.jsonl
 repeats: 3
 
 judge:
-  model: gemini/gemma-4-31b-it
+  model: openai/gpt-4.1-mini
   version: judge-v1
   temperature: 0
-  timeout_s: 180          # per judge call; Gemma 4 measured at ~4 tokens/s (about 60 s per verdict)
+  timeout_s: 60           # per judge call; gpt-4.1-mini answers in a few seconds
 
 # Parsed and validated now; enforced by the gate in Milestone 4.
 gates:

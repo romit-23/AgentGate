@@ -12,7 +12,7 @@ import numpy as np
 import numpy.typing as npt
 from pydantic import SecretStr
 
-from agents.research_assistant.settings import Settings
+from agents.research_assistant.settings import Settings, provider_api_key
 
 Vector = npt.NDArray[np.float32]
 _TOKEN_RE = re.compile(r"[a-z0-9]+")
@@ -113,5 +113,5 @@ def get_embedder(settings: Settings) -> Embedder:
     return LiteLLMEmbedder(
         model=settings.embedding_model,
         dim=settings.embedding_dim,
-        api_key=settings.gemini_api_key,
+        api_key=provider_api_key(settings, settings.embedding_model),
     )

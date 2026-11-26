@@ -18,16 +18,17 @@ class Settings(BaseSettings):
     # Host port 5433 matches docker-compose's default mapping (AGENTGATE_DB_PORT).
     # SecretStr: the URL holds the DB password, so keep it out of repr() and logs.
     database_url: SecretStr = SecretStr("postgresql://agentgate:agentgate@localhost:5433/agentgate")
-    embedding_model: str = "gemini/gemini-embedding-2"
+    embedding_model: str = "openai/text-embedding-3-small"
     embedding_dim: int = SCHEMA_EMBEDDING_DIM
     gemini_api_key: SecretStr | None = None
+    openai_api_key: SecretStr | None = None
     kb_dir: str = "kb"
     migrations_dir: str = "migrations"
     log_level: str = "INFO"
 
     # --- Reference agent (PRD 7.1). Upper bounds are the PRD's hard limits; lower them freely.
     anthropic_api_key: SecretStr | None = None
-    agent_model: str = "gemini/gemini-3.5-flash-lite"
+    agent_model: str = "openai/gpt-4o-mini"
     agent_max_steps: int = Field(default=8, ge=1, le=8)
     agent_timeout_seconds: float = Field(default=30, ge=1, le=30)
     agent_max_tokens_per_run: int = Field(default=20_000, ge=1_000, le=100_000)
@@ -41,6 +42,17 @@ class Settings(BaseSettings):
     langfuse_public_key: str | None = None
     langfuse_secret_key: SecretStr | None = None
     langfuse_host: str = "https://cloud.langfuse.com"
+
+
+def provider_api_key(settings: Settings, model: str) -> SecretStr | None:
+    """The key for the model's LiteLLM provider prefix, or None (LiteLLM then uses its env)."""
+    provider = model.split("/", 1)[0] if "/" in model else ""
+    keys = {
+        "gemini": settings.gemini_api_key,
+        "openai": settings.openai_api_key,
+        "anthropic": settings.anthropic_api_key,
+    }
+    return keys.get(provider)
 
 
 @lru_cache

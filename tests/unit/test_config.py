@@ -20,6 +20,7 @@ def _settings(**kw: Any) -> GateSettings:
         "judge_version": None,
         "max_usd_per_gate_run": None,
         "gemini_api_key": None,
+        "openai_api_key": None,
     }
     return GateSettings(_env_file=None, **{**base, **kw})
 
@@ -40,10 +41,10 @@ def _write(tmp_path: Path, **overrides: Any) -> Path:
 def test_repo_config_loads() -> None:
     cfg = load_config(REPO / "agentgate.yaml", settings=_settings())
     assert isinstance(cfg, GateConfig)
-    assert cfg.judge.model == "gemini/gemma-4-31b-it"
+    assert cfg.judge.model == "openai/gpt-4.1-mini"
     assert cfg.judge.version == "judge-v1"
     assert cfg.judge.temperature == 0.0
-    assert cfg.judge.timeout_s == 180.0
+    assert cfg.judge.timeout_s == 60.0
     assert cfg.repeats == 3
     assert cfg.dataset == REPO / "evals" / "datasets" / "golden" / "v1.jsonl"
     assert cfg.agent.adapter == "agents.research_assistant.adapter:ResearchAssistantAdapter"
@@ -54,9 +55,9 @@ def test_repo_config_loads() -> None:
 
 def test_judge_must_differ_from_agent() -> None:
     cfg = load_config(REPO / "agentgate.yaml", settings=_settings())
-    assert_judge_differs(cfg, "gemini/gemini-3.5-flash-lite")
+    assert_judge_differs(cfg, "openai/gpt-4o-mini")
     with pytest.raises(ConfigError, match="judge model must differ"):
-        assert_judge_differs(cfg, " Gemini/Gemma-4-31B-it ")
+        assert_judge_differs(cfg, " OpenAI/GPT-4.1-mini ")
 
 
 def test_env_judge_model_must_match_yaml() -> None:
@@ -64,7 +65,7 @@ def test_env_judge_model_must_match_yaml() -> None:
         load_config(REPO / "agentgate.yaml", settings=_settings(judge_model="gemini/other"))
     with pytest.raises(ConfigError, match="JUDGE_VERSION"):
         load_config(REPO / "agentgate.yaml", settings=_settings(judge_version="judge-v9"))
-    same = _settings(judge_model="gemini/gemma-4-31b-it", judge_version="judge-v1")
+    same = _settings(judge_model="openai/gpt-4.1-mini", judge_version="judge-v1")
     assert load_config(REPO / "agentgate.yaml", settings=same).judge.version == "judge-v1"
 
 
@@ -115,5 +116,5 @@ def test_provider_api_key_by_prefix() -> None:
     key = provider_api_key(s, "gemini/gemma-4-31b-it")
     assert key is not None
     assert key.get_secret_value() == "g-key"
-    assert provider_api_key(s, "openai/gpt-x") is None
+    assert provider_api_key(s, "openai/gpt-x") is None  # openai key unset here
     assert provider_api_key(s, "no-prefix") is None
