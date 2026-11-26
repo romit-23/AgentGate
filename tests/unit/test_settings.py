@@ -38,7 +38,7 @@ def test_agent_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
     ):
         monkeypatch.delenv(name, raising=False)
     s = Settings(_env_file=None)
-    assert s.agent_model == "openai/gpt-4o-mini"
+    assert s.agent_model == "openai/gpt-5.4-mini"
     assert s.agent_max_steps == 8
     assert s.agent_timeout_seconds == 30
     assert s.agent_max_tokens_per_run == 20_000

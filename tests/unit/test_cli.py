@@ -62,7 +62,7 @@ def test_run_prints_every_metric_and_the_provenance(fakes: dict[str, Any]) -> No
     ):
         assert name in out
     assert fakes["adapter"].version.version_id in out
-    assert "openai/gpt-4.1-mini" in out
+    assert "openai/gpt-5.2" in out
     assert SHA[:12] in out
     assert "status: completed" in out
     header = fakes["store"].headers[0]
@@ -84,7 +84,7 @@ def test_limit_and_repeats(fakes: dict[str, Any]) -> None:
 
 
 def test_judge_equal_to_agent_fails_before_any_case(fakes: dict[str, Any]) -> None:
-    fakes["adapter"] = FakeAdapter(model="openai/gpt-4.1-mini")
+    fakes["adapter"] = FakeAdapter(model="openai/gpt-5.2")
     result = _invoke("--version", "HEAD", "--limit", "2")
     assert result.exit_code == 2
     assert "judge model must differ" in result.output
@@ -105,7 +105,7 @@ def test_missing_config_file(fakes: dict[str, Any]) -> None:
 
 
 def test_budget_exceeded_exits_1(fakes: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:
-    fakes["adapter"] = FakeAdapter(cost=0.6)
+    fakes["adapter"] = FakeAdapter(cost=1.6)
     result = _invoke("--version", "HEAD", "--limit", "4", "--repeats", "1", "--concurrency", "1")
     assert result.exit_code == 1
     assert "status: budget_exceeded" in result.output

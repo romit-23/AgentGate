@@ -41,23 +41,23 @@ def _write(tmp_path: Path, **overrides: Any) -> Path:
 def test_repo_config_loads() -> None:
     cfg = load_config(REPO / "agentgate.yaml", settings=_settings())
     assert isinstance(cfg, GateConfig)
-    assert cfg.judge.model == "openai/gpt-4.1-mini"
+    assert cfg.judge.model == "openai/gpt-5.2"
     assert cfg.judge.version == "judge-v1"
     assert cfg.judge.temperature == 0.0
     assert cfg.judge.timeout_s == 60.0
     assert cfg.repeats == 3
     assert cfg.dataset == REPO / "evals" / "datasets" / "golden" / "v1.jsonl"
     assert cfg.agent.adapter == "agents.research_assistant.adapter:ResearchAssistantAdapter"
-    assert cfg.budget.max_usd_per_gate_run == 1.0
+    assert cfg.budget.max_usd_per_gate_run == 3.0
     assert cfg.scoring.retrieval_k == 5
     assert "answer_correctness" in cfg.gates
 
 
 def test_judge_must_differ_from_agent() -> None:
     cfg = load_config(REPO / "agentgate.yaml", settings=_settings())
-    assert_judge_differs(cfg, "openai/gpt-4o-mini")
+    assert_judge_differs(cfg, "openai/gpt-5.4-mini")
     with pytest.raises(ConfigError, match="judge model must differ"):
-        assert_judge_differs(cfg, " OpenAI/GPT-4.1-mini ")
+        assert_judge_differs(cfg, " OpenAI/GPT-5.2 ")
 
 
 def test_env_judge_model_must_match_yaml() -> None:
@@ -65,13 +65,13 @@ def test_env_judge_model_must_match_yaml() -> None:
         load_config(REPO / "agentgate.yaml", settings=_settings(judge_model="gemini/other"))
     with pytest.raises(ConfigError, match="JUDGE_VERSION"):
         load_config(REPO / "agentgate.yaml", settings=_settings(judge_version="judge-v9"))
-    same = _settings(judge_model="openai/gpt-4.1-mini", judge_version="judge-v1")
+    same = _settings(judge_model="openai/gpt-5.2", judge_version="judge-v1")
     assert load_config(REPO / "agentgate.yaml", settings=same).judge.version == "judge-v1"
 
 
 def test_env_budget_is_ignored_with_a_warning(caplog: pytest.LogCaptureFixture) -> None:
     cfg = load_config(REPO / "agentgate.yaml", settings=_settings(max_usd_per_gate_run=5.0))
-    assert cfg.budget.max_usd_per_gate_run == 1.0
+    assert cfg.budget.max_usd_per_gate_run == 3.0
     assert any(r.getMessage() == "config.env_ignored" for r in caplog.records)
 
 

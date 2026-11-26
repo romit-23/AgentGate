@@ -26,3 +26,19 @@ The official M3 baseline could not be produced on the Google stack:
 - **New judge fingerprint and agent version.** Results from the Gemini/Gemma era aren't comparable with these and must not be used as a baseline.
 - **Speed and reliability.** The 3-case probe on 2026-11-26: 0/3 judge errors, 0/3 infra errors, p95 latency 3.4 s, $0.0010 agent + $0.0062 judge.
 - **Cost.** The judge is no longer free. At the measured ~$0.002 judge cost per case-run, a 150-run gate costs about $0.30 in judge cost, which stays inside the ≤ $1 per gate run budget.
+
+## Amendment 2026-11-27: GPT-5.2+ models
+
+The first OpenAI baseline (`gpt-4o-mini` agent, `gpt-4.1-mini` judge; RESULTS.md §1) is kept as the "previous generation" reference. The stack moves to GPT-5.2+ models:
+
+| Role | Model | Price per 1M tokens (in / out) |
+|---|---|---|
+| Agent | `openai/gpt-5.4-mini` | $0.75 / $4.50 |
+| Judge | `openai/gpt-5.2`, temperature 0, `judge-v1` | $1.75 / $14.00 |
+| Stronger demo candidate | `openai/gpt-5.4` | $2.50 / $15.00 |
+
+- **Constraint.** The judge must accept `temperature=0`. A capability probe on 2026-11-27 found that `gpt-5.2`, `5.4`, `5.4-mini` and `5.4-nano` accept it, while `gpt-5.5`, `5.6-luna`, `5.6-sol` and `5.6-terra` reject it (LiteLLM `UnsupportedParamsError`). All of them support tool calling, and LiteLLM has prices for all of them, so cost tracking keeps working.
+- **Why this pairing.** A full-size judge grading a smaller agent. The two models are different, as the config requires.
+- **Budget.** Raised from $1 to **$3 per gate run**. The 3-case probe measured the judge at $0.0128 per case-run, so a 150-run gate costs about $2.20 ($0.28 agent + $1.92 judge). At $2 the run would stop partway as `budget_exceeded`.
+- **Probe** (run `7c61f7ef`, 3 cases, K=1): every metric 1.00, 0 errors, p95 6.4 s, $0.0055 agent + $0.0383 judge.
+

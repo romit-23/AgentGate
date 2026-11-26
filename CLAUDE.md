@@ -23,14 +23,14 @@ Python 3.12, uv, FastAPI, Pydantic v2, LangGraph (+ Postgres checkpointer), Lite
 
 | Decision | Choice | Notes |
 |---|---|---|
-| Agent model | `openai/gpt-4o-mini` (via LiteLLM) | **Changed 2026-11-26**, see [ADR 0003](docs/decisions/0003-openai-model-stack.md): the Google key lost Gemini API access (403) and the Gemma judge kept failing. Sampling stays at the provider default ("default" in the version tuple). `provider_api_key` picks the key from the model's provider prefix (`gemini/`, `openai/`, `anthropic/`), so switching provider is a config change. Previously `gemini/gemini-3.5-flash-lite`. |
-| Judge model | `openai/gpt-4.1-mini`, pinned, temperature 0, prompts `judge-v1`, 60 s timeout | **Changed 2026-11-26** ([ADR 0003](docs/decisions/0003-openai-model-stack.md)). Previously `gemini/gemma-4-31b-it`, which failed 2/3 and then 3/3 judge calls in capacity probes. Different model from the agent (asserted in config) but the same vendor, so self-preference risk is higher. The M7 judge-validation check (κ ≥ 0.6 against hand labels) is the guard on judge quality and can't be cut. Changing the judge changes `judge_version`/fingerprint and invalidates cached baselines. |
+| Agent model | `openai/gpt-5.4-mini` (via LiteLLM) | **Changed 2026-11-27** from `gpt-4o-mini` (the 2026-11-26 baseline) to a GPT-5.2+ model, see [ADR 0003](docs/decisions/0003-openai-model-stack.md). $0.75 / $4.50 per 1M tokens. Sampling stays at the provider default ("default" in the version tuple). `provider_api_key` picks the key from the model's provider prefix (`gemini/`, `openai/`, `anthropic/`), so switching provider is a config change. |
+| Judge model | `openai/gpt-5.2`, pinned, temperature 0, prompts `judge-v1`, 60 s timeout | **Changed 2026-11-27** from `gpt-4.1-mini` (ADR 0003). $1.75 / $14 per 1M tokens. Of the GPT-5.2+ models on the key, only 5.2, 5.4, 5.4-mini and 5.4-nano accept `temperature=0`; 5.5 and 5.6-* reject it, so they can't be the judge. A full-size judge grading a smaller agent. Same vendor, so self-preference risk is higher. The M7 judge-validation check (κ ≥ 0.6 against hand labels) is the guard on judge quality and can't be cut. Changing the judge changes the fingerprint and invalidates cached baselines. |
 | Embeddings | `openai/text-embedding-3-small` at 768 dims (L2-normalized), via LiteLLM | **Changed 2026-11-26** (ADR 0003); KB re-ingested. The dimension is fixed by `vector(768)` in `migrations/0001_kb.sql`; changing it needs a migration. |
-| "Stronger candidate" for the model-swap demo | `openai/gpt-4.1` | Used only in demo/planted-regression runs. (Was `gemini/gemini-3.6-flash`.) |
+| "Stronger candidate" for the model-swap demo | `openai/gpt-5.4` | $2.50 / $15 per 1M tokens. Used only in demo/planted-regression runs. |
 | Hosting | Fly.io (1 shared-CPU machine) + Neon free Postgres (pgvector) | |
 | Package name | `agentgate-ci` on PyPI (`agentgate` is taken) | Import name and CLI command stay `agentgate`. |
 | Langfuse | Cloud free tier | Move to self-hosted only if trace volume exceeds the quota. |
-| Budget | ≤ $1 per gate run, < $20/month | **Re-estimated 2026-11-24:** about $0.30 per gate run (225 candidate runs × ~$0.0012 measured agent cost; judge $0). About $0.55 when the baseline isn't cached. 20 runs/month ≈ $6–11. |
+| Budget | ≤ $3 per gate run | **Raised 2026-11-27** from $1, because the gpt-5.2 judge costs ~$0.0128 per case-run (measured; 6× gpt-4.1-mini). About $2.20 per 150-run gate run ($0.28 agent + $1.92 judge), ~$45/month at 20 runs, more when the baseline isn't cached. Enforced on agent + judge spend by the runner; a run that hits it is `budget_exceeded` and can't be a baseline. |
 
 ## Current milestone
 

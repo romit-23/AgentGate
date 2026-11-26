@@ -28,7 +28,7 @@ class Settings(BaseSettings):
 
     # --- Reference agent (PRD 7.1). Upper bounds are the PRD's hard limits; lower them freely.
     anthropic_api_key: SecretStr | None = None
-    agent_model: str = "openai/gpt-4o-mini"
+    agent_model: str = "openai/gpt-5.4-mini"
     agent_max_steps: int = Field(default=8, ge=1, le=8)
     agent_timeout_seconds: float = Field(default=30, ge=1, le=30)
     agent_max_tokens_per_run: int = Field(default=20_000, ge=1_000, le=100_000)
