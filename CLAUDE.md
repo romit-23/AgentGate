@@ -34,7 +34,7 @@ Python 3.12, uv, FastAPI, Pydantic v2, LangGraph (+ Postgres checkpointer), Lite
 
 ## Current milestone
 
-**Milestone 3 (golden dataset, adapter, eval runner, scorers, `agentgate run`) implemented and reviewed on `feat/m3-eval-runner` → next: official baseline run from the clean commit (`docs/benchmarks/RESULTS.md`), merge, then Milestone 4 (the gate).** Update this line at the end of every milestone.
+**Milestone 3 done on `feat/m3-eval-runner`. Official baseline recorded in `docs/benchmarks/RESULTS.md` (run 230c5f7c, git 261938b, OpenAI stack per ADR 0003; answer_correctness 0.818, p95 4.9 s, $0.28 per run) → next: merge, then Milestone 4 (the gate).** Update this line at the end of every milestone.
 
 Local dev notes: the compose Postgres listens on `127.0.0.1:5433` (a system Postgres owns 5432). `make up`, `make ingest`, `make test`, `make test-integration` (isolated `agentgate_test` DB), `make test-live` (real Gemini), `make lint` (ruff + mypy strict incl. tests).
 
