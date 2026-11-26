@@ -29,7 +29,7 @@ The official M3 baseline could not be produced on the Google stack:
 
 ## Amendment 2026-11-27: GPT-5.2+ models
 
-The first OpenAI baseline (`gpt-4o-mini` agent, `gpt-4.1-mini` judge; RESULTS.md §1) is kept as the "previous generation" reference. The stack moves to GPT-5.2+ models:
+The first OpenAI baseline (`gpt-4o-mini` agent, `gpt-4.1-mini` judge; docs/benchmarks/runs/2026-11-26-A-…) is kept as the "previous generation" reference. The stack moves to GPT-5.2+ models:
 
 | Role | Model | Price per 1M tokens (in / out) |
 |---|---|---|
@@ -41,4 +41,4 @@ The first OpenAI baseline (`gpt-4o-mini` agent, `gpt-4.1-mini` judge; RESULTS.md
 - **Why this pairing.** A full-size judge grading a smaller agent. The two models are different, as the config requires.
 - **Budget.** Raised from $1 to **$3 per gate run**. The 3-case probe measured the judge at $0.0128 per case-run, so a 150-run gate costs about $2.20 ($0.28 agent + $1.92 judge). At $2 the run would stop partway as `budget_exceeded`.
 - **Probe** (run `7c61f7ef`, 3 cases, K=1): every metric 1.00, 0 errors, p95 6.4 s, $0.0055 agent + $0.0383 judge.
-
+- **Outcome** (2026-11-27): the full run B and a control run C (old agent, new judge) are in docs/benchmarks/RESULTS.md. The new agent adds +0.098 answer_correctness (same judge), and the new judge removes the groundedness artefact while agreeing with the old judge on correctness (Δ −0.006). A full run costs $1.71, under the $2.20 projected from the probe.
