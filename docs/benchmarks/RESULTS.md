@@ -91,7 +91,7 @@ Keeping both (run B) gives the most accurate agent and the most trustworthy meas
 
 **Not yet established:**
 - **Agreement with human labels.** M7 checks the judge against hand labels (κ ≥ 0.6). The judge and the agent are both OpenAI models.
-- **The full A/A false-block rate and planted-regression catch rate.** Both are M7.
+- **The full A/A false-block rate and planted-regression catch rate.** Both are M7. M4 ran one of each: the A/A passed and the planted regression was blocked (§5).
 - **Results beyond 50 synthetic cases.** Category CIs are wide (n = 5–20).
 
 ### Open recommendations
@@ -104,6 +104,20 @@ These come from run B §8 and are ordered by expected effect.
 4. Validate the judge against human labels (M7). Optionally, re-score with a cross-family judge once a Gemini or Claude key works.
 
 Items 1 and 2 make good first PRs for the M4 gate to pass, alongside a planted regression for it to block.
+
+## 5. The gate (Milestone 4)
+
+Full reports: [runs/2026-11-27-M4-gate-validation.md](runs/2026-11-27-M4-gate-validation.md). Rules: [ADR 0004](../decisions/0004-gate-statistics-and-isolation.md).
+
+| Gate run | Verdict | Deciding metric |
+|---|---|---|
+| A/A: `main` vs `main` (baseline cached, candidate fresh) | ✅ pass, exit 0 | every CI contains 0; latency −18% [−27%, +5%] is time-of-day drift |
+| Planted regression: weaker system prompt | ❌ block, exit 1 | tool_selection_accuracy −0.18 [−0.29, −0.09]. Correctness held (−0.02, n.s.): the model skipped tools but mostly still answered right. |
+| Replay B → C (agent downgraded) | ❌ block | answer_correctness −0.10 [−0.17, −0.03] |
+| Replay C → B (agent upgraded) | ❌ block | latency_p95 +79% [+12%, +109%], cost_per_success +338% |
+| Replay A → B (judge changed) | ⏸️ no verdict | different judges: the runs are not comparable |
+
+A PR gate with a cached baseline costs about $1.7 and takes about 7 minutes. The two paid gate runs plus a smoke test cost $3.43 in total.
 
 ## How these reports are produced
 
