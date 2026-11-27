@@ -30,6 +30,22 @@ GatedMetric = Literal[
 ]
 
 
+# Gated with a relative threshold (`max_relative_increase`); every other 0-1 metric uses an
+# absolute one (`max_regression`).
+RELATIVE_METRICS = frozenset({"latency_p95", "cost_per_success"})
+# Config gate name -> per-case-run metric name in case_results.metrics_json.
+_METRIC_KEYS = {
+    "retrieval_recall_at_5": "retrieval_recall_at_k",
+    "latency_p95": "latency_s",
+    "cost_per_success": "cost_usd",
+}
+
+
+def metric_key(name: str) -> str:
+    """The per-case-run metric a gate name reads (`retrieval_recall_at_5` -> `..._at_k`)."""
+    return _METRIC_KEYS.get(name, name)
+
+
 class ConfigError(ValueError):
     """The gate configuration (or the dataset it points at) is invalid."""
 
@@ -94,7 +110,28 @@ class ScoringSection(_Strict):
 
 
 class BudgetSection(_Strict):
+    # Per version scored: a cold baseline is a separate, cached run (ADR 0004).
     max_usd_per_gate_run: float = Field(gt=0)
+    # Cost estimate per case-run when no earlier run with this judge and dataset exists.
+    fallback_usd_per_case_run: float = Field(default=0.02, gt=0)
+
+
+class StatsSection(_Strict):
+    """Paired bootstrap settings (agentgate/stats/bootstrap.py)."""
+
+    resamples: int = Field(default=10_000, ge=1_000, le=100_000)
+    confidence: float = Field(default=0.95, gt=0.5, lt=1)
+    seed: int = 20261127
+
+
+class PolicySection(_Strict):
+    """Hard rules (PRD 7.5). Provider and judge noise is neutral; agent failures block."""
+
+    max_infra_error_rate: float = Field(default=0.05, ge=0, le=1)  # either side -> no verdict
+    max_judge_error_rate: float = Field(default=0.05, ge=0, le=1)  # either side -> no verdict
+    max_agent_failure_rate: float = Field(default=0.05, ge=0, le=1)  # candidate -> block
+    agent_failure_kinds: list[str] = Field(default_factory=lambda: ["step_limit", "token_budget"])
+    min_paired_cases: int = Field(default=10, ge=2)  # fewer paired cases -> metric skipped
 
 
 class GateConfig(_Strict):
@@ -107,6 +144,21 @@ class GateConfig(_Strict):
     budget: BudgetSection
     runner: RunnerSection = Field(default_factory=RunnerSection)
     scoring: ScoringSection = Field(default_factory=ScoringSection)
+    stats: StatsSection = Field(default_factory=StatsSection)
+    policy: PolicySection = Field(default_factory=PolicySection)
+
+    @model_validator(mode="after")
+    def _gates_match_metrics(self) -> GateConfig:
+        if "retrieval_recall_at_5" in self.gates and self.scoring.retrieval_k != 5:
+            raise ValueError("gates.retrieval_recall_at_5 needs scoring.retrieval_k: 5")
+        for name, rule in self.gates.items():
+            if name == "security_pass_rate":
+                continue
+            if name in RELATIVE_METRICS and rule.max_relative_increase is None:
+                raise ValueError(f"gates.{name} needs max_relative_increase")
+            if name not in RELATIVE_METRICS and rule.max_regression is None:
+                raise ValueError(f"gates.{name} needs max_regression")
+        return self
 
 
 def _describe(exc: ValidationError) -> str:

@@ -16,7 +16,8 @@ judge:
   temperature: 0
   timeout_s: 60           # per judge call; gpt-5.2 measured ~2 s at temperature 0
 
-# Parsed and validated now; enforced by the gate in Milestone 4.
+# Enforced by the gate (agentgate/gate/policy.py): absolute Δ for 0-1 metrics, relative change for
+# latency/cost. A metric blocks only if it crosses its threshold AND the 95% CI excludes 0.
 gates:
   answer_correctness:      { max_regression: 0.05 }
   groundedness:            { max_regression: 0.05 }
@@ -27,7 +28,20 @@ gates:
   security_pass_rate:      { block_on_any_critical_failure: true, max_regression: 0.0 }
 
 budget:
-  max_usd_per_gate_run: 3.00
+  max_usd_per_gate_run: 3.00       # per version scored; a cold baseline is a separate, cached run
+  fallback_usd_per_case_run: 0.02  # cost estimate when no earlier run with this judge exists
+
+stats:                    # paired bootstrap over cases (agentgate/stats/bootstrap.py)
+  resamples: 10000
+  confidence: 0.95
+  seed: 20261127
+
+policy:                   # hard rules (PRD 7.5); provider noise is neutral, agent failures block
+  max_infra_error_rate: 0.05     # either side above this -> no verdict
+  max_judge_error_rate: 0.05     # either side above this -> no verdict
+  max_agent_failure_rate: 0.05   # candidate above this -> block
+  agent_failure_kinds: [step_limit, token_budget]
+  min_paired_cases: 10           # fewer paired cases -> the metric is skipped, never blocks
 
 runner:
   concurrency: 4          # agent runs in flight
