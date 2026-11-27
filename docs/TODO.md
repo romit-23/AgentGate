@@ -31,11 +31,21 @@ Deferred items. Each one names where it came from. Pick them up when they matter
 - **Gemini Flash availability.** Every Flash model returned 503 on 2026-11-24 for ~25 minutes on this key. Recheck before falling back to `gemini-3.8-flash` as judge.
 - **Persistent judge cache.** The judge caches identical prompts within one run only. A cache keyed by (prompt hash, judge fingerprint) in Postgres would make re-scoring an unchanged answer free across runs. Most useful once M4 runs baselines repeatedly.
 - **Refusal patterns are English-only** (`agentgate/scorers/deterministic.py`). Widen them from real answers once M7's hand labels exist.
-- **`agentgate run --version <ref>` only accepts the current checkout.** Other git refs need the M4 worktree materialization.
 - **Gemma judge throughput (measured 2026-11-24): ~4 tokens/s, 45–66 s per call, with bursts of 503s.** The judge timeout is 180 s and it retries 6 times. If full runs stay too slow for the 10-minute PR target, consider judging one repeat per case for groundedness, or a paid judge once Flash capacity recovers.
-- **M4 baseline cache must only reuse complete runs:** `status = 'completed'` and `case_limit IS NULL`. `budget_exceeded`, `failed` and `--limit` runs share version, dataset hash and judge fingerprint with full runs (M3 review). `JudgeLLM.clear_cache()` exists for reusing one judge across baseline and candidate.
-- **`-dirty` counts untracked files** (`git status --porcelain`). This is deliberate: an untracked prompt file changes the agent. Revisit if it proves noisy in CI. git runs in the config file's directory, which is the repo root today; M4's worktrees will need the agent repo's path instead.
+- **`-dirty` counts untracked files** (`git status --porcelain`). This is deliberate: an untracked prompt file changes the agent. Revisit if it proves noisy in CI. (M4: the gate passes each version's commit SHA to its worker, so worktrees are stamped correctly.)
 - Re-run the baseline with a cross-family judge (Gemini or Claude) once a working key exists, and compare the verdicts with `openai/gpt-4.1-mini` to measure same-vendor self-preference (ADR 0003). Fold into the M7 judge-validation work.
 - judge-v2 (low priority now): give DeepEval Faithfulness the calculator calls and results along with the retrieved chunks. The `gpt-4.1-mini` judge scored 12 correct calculated answers as ungrounded; `gpt-5.2` scores 1 (docs/benchmarks/runs/…-C-… §7). It still matters if the judge is ever downgraded. Changing it changes the judge fingerprint.
 - Gate power: at K=3 and 50 cases, the A/A noise band with the `gpt-5.2` judge is ±0.038–0.042 (answer_correctness) and ±0.029–0.032 (groundedness), inside the 0.05 threshold. With `gpt-4.1-mini` it was ±0.056 for groundedness (docs/benchmarks/RESULTS.md §1). Re-check if the judge changes; K=5 tightens the bands by about 23%.
 - Add a citation-precision scorer: the share of cited doc ids that are in `expected_doc_ids` (73% in the baseline). Nothing measures citation drift today.
+
+## From Milestone 4 (the gate, ADR 0004)
+
+Resolved in M4: git refs are scored through worktrees (`--baseline/--candidate`); the baseline cache reuses only `completed` full-dataset runs with the same repeats.
+
+- **No multiple-comparison correction.** Six metrics are tested at 95% each. A block also needs the threshold crossed, but if the M7 A/A test shows false blocks, add Holm or a joint (max-statistic) bootstrap across metrics.
+- **Latency drift against a cached baseline.** The cached baseline was measured at another time of day. If A/A runs show latency warnings or blocks, add a maximum cache age (or re-score the baseline when it's older than N days).
+- **Score baseline and candidate concurrently** when both need running (a cold baseline): it halves wall time and reduces drift, but needs a shared budget and interleaved progress output.
+- **Candidates that change the KB.** Both sides share the ingested KB. A different embedding model gives no verdict; edited `kb/` documents are not detected. A per-version ingest (separate schema or table prefix) would fix both.
+- **`compare` takes full run uuids only.** Accept the 8-character prefixes the report prints (unique-prefix lookup).
+- **Long regressed-case lists.** The report lists every pass→fail case and one trace per case. Cap it (e.g. 10 cases + "and N more") before it goes into PR comments (M6).
+- **Two worker tests start a fresh interpreter** (~4 s each: litellm and deepeval imports). Fine now; mark them slow if the unit suite grows.

@@ -61,6 +61,26 @@ uv run agentgate run --version HEAD --repeats 1             # all 50 golden case
 
 `agentgate run` scores the current checkout on `evals/datasets/golden/v1.jsonl` with the settings in `agentgate.yaml`. Each (case, repeat) runs in its own session, and email approvals follow the case's `approval` block (cases without one are rejected). Every result is scored with:
 - deterministic metrics: tool selection, retrieval recall@5, refusal correctness;
-- the pinned judge (`gemini/gemma-4-31b-it`, temperature 0, prompts `judge-v1`): answer correctness (GEval) and groundedness (Faithfulness).
+- the pinned judge (`openai/gpt-5.2`, temperature 0, prompts `judge-v1`): answer correctness (GEval) and groundedness (Faithfulness).
 
-The command stores everything in `eval_runs` / `case_results` and prints a metrics table. Each run is stamped with the agent `version_id`, the dataset's sha256, the judge fingerprint and the git SHA. Provider failures are retried; if they persist, the case-run counts as an **infra error**. Infra errors are left out of quality metrics and shown as `infra_error_rate`, so Gemini outages don't look like regressions. The judge runs at about 4 tokens/s, so a full 50-case run takes roughly 20–60 minutes. Use `--limit` for quick checks.
+The command stores everything in `eval_runs` / `case_results` and prints a metrics table. Each run is stamped with the agent `version_id`, the dataset's sha256, the judge fingerprint and the git SHA. Provider failures are retried; if they persist, the case-run counts as an **infra error**. Infra errors are left out of quality metrics and shown as `infra_error_rate`, so provider outages don't look like regressions. A full run (50 cases × 3 repeats) takes about 7 minutes and costs about $1.71. Use `--limit` for quick checks. Baseline results: [docs/benchmarks/RESULTS.md](docs/benchmarks/RESULTS.md).
+
+## Gate a change (Milestone 4)
+
+```bash
+make up && make migrate
+uv run agentgate run --baseline main --candidate my-branch      # or --candidate . (working tree)
+uv run agentgate run --baseline main --candidate main           # A/A: should pass
+uv run agentgate run --baseline main --candidate main \
+    --candidate-env AGENT_MODEL=openai/gpt-5.4                   # model swap (.env applies to both sides)
+uv run agentgate compare --baseline-run <uuid> --candidate-run <uuid>   # replay on stored runs, $0
+```
+
+The gate scores both versions on the golden dataset (K repeats each) and compares them case by case with a seeded paired bootstrap (10,000 resamples). Each version runs in its own worker process from a git worktree. A metric **blocks** only if it is worse than its threshold in `agentgate.yaml` *and* its 95% CI excludes 0. It **warns** (the gate still passes) if it crosses the threshold but isn't significant. Latency p95 and cost per success use relative thresholds (+25%, +20%) with the same rule.
+
+- **Hard rules:** an infra-error or judge-error rate above 5% on either side gives no verdict (provider noise is neutral). Agent failures (step or token limit) above 5% on the candidate block.
+- **Cost:** the baseline is reused from a stored run when one matches (version, dataset hash, judge, repeats; complete runs only), so a typical PR costs about $1.71. Each version scored is estimated first and capped at `budget.max_usd_per_gate_run`. An estimate over the cap stops with "budget exceeded, no verdict" before any spend.
+- **Output:** the markdown report (the future PR comment) goes to stdout and progress to stderr. Use `--report-md` / `--report-json` to save the reports. Every decision is stored in `gate_decisions`.
+- **Exit codes:** `0` pass (warnings included), `1` block, `2` no verdict or configuration error.
+
+Why it works this way: [ADR 0004](docs/decisions/0004-gate-statistics-and-isolation.md).
