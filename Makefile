@@ -1,5 +1,5 @@
 # Local tools talk to the compose DB on host port 5433 (see docker-compose.yml).
-.PHONY: install test test-integration test-live lint fmt up down migrate ingest eval
+.PHONY: install test test-integration test-live lint fmt up down migrate ingest eval gate coverage
 
 install:
 	uv sync
@@ -36,3 +36,9 @@ ingest:
 
 eval:
 	uv run agentgate run --version HEAD
+
+gate:
+	uv run agentgate run --baseline main --candidate .
+
+coverage:
+	uv run pytest --cov=agentgate/stats --cov=agentgate/gate --cov=agentgate/scorers --cov-report=term-missing

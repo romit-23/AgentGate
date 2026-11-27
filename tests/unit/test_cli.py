@@ -92,10 +92,10 @@ def test_judge_equal_to_agent_fails_before_any_case(fakes: dict[str, Any]) -> No
     assert fakes["adapter"].attempts == {}
 
 
-def test_other_refs_need_milestone_4(fakes: dict[str, Any]) -> None:
+def test_other_refs_point_at_the_gate(fakes: dict[str, Any]) -> None:
     result = _invoke("--version", "main")
     assert result.exit_code == 2
-    assert "Milestone 4" in result.output
+    assert "--baseline" in result.output
 
 
 def test_missing_config_file(fakes: dict[str, Any]) -> None:

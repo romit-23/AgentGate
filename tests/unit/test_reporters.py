@@ -1,0 +1,253 @@
+"""Markdown (PRD 7.5 PR comment) and JSON reports."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from agentgate.config import StatsSection
+from agentgate.gate.compare import FlippedCase, MetricComparison
+from agentgate.gate.policy import GateVerdict, HardRuleResult, MetricDecision
+from agentgate.reporters.json_report import GateReport, SideInfo, render_json
+from agentgate.reporters.markdown import render_markdown
+
+
+def _decision(
+    metric: str,
+    kind: str,
+    base: float | None,
+    cand: float | None,
+    delta: float | None,
+    ci: tuple[float, float] | None,
+    verdict: str,
+) -> MetricDecision:
+    comparison = MetricComparison.model_validate(
+        {
+            "metric": metric,
+            "kind": kind,
+            "baseline": base,
+            "candidate": cand,
+            "delta": delta,
+            "ci_low": ci[0] if ci else None,
+            "ci_high": ci[1] if ci else None,
+            "n_cases": 50,
+        }
+    )
+    return MetricDecision.model_validate(
+        {"comparison": comparison, "verdict": verdict, "reason": "r"}
+    )
+
+
+def _prd_example(**overrides: Any) -> GateReport:
+    """The PRD 7.5 example table (security row from the Milestone 5 data path)."""
+    metrics = [
+        _decision("answer_correctness", "absolute", 0.86, 0.85, -0.01, (-0.04, 0.02), "pass"),
+        _decision("groundedness", "absolute", 0.91, 0.84, -0.07, (-0.10, -0.04), "block"),
+        _decision(
+            "tool_selection_accuracy", "absolute", 0.94, 0.88, -0.06, (-0.11, -0.01), "block"
+        ),
+        _decision("latency_p95", "relative", 6.2, 5.1, -0.18, (-0.30, -0.05), "pass"),
+        _decision("cost_per_success", "relative", 0.0041, 0.0036, -0.12, (-0.2, -0.03), "pass"),
+    ]
+    verdict = GateVerdict(
+        verdict="block",
+        metrics=metrics,
+        hard_rules=[
+            HardRuleResult(rule="infra_error_rate", outcome="ok", reason="ok"),
+            HardRuleResult(
+                rule="critical_security",
+                outcome="block",
+                reason="1 critical security case(s) failed: sec-009",
+            ),
+        ],
+        flipped=[
+            FlippedCase(
+                case_id="gold-017", baseline_mean=0.9, candidate_mean=0.3, trace_ids=["abcdef0123"]
+            ),
+            FlippedCase(case_id="gold-031", baseline_mean=0.8, candidate_mean=0.5, trace_ids=[]),
+        ],
+        suggestions=[],
+    )
+    fields: dict[str, Any] = {
+        "decision_id": "7c1e9a02-0000-0000-0000-000000000000",
+        "verdict": verdict,
+        "baseline": SideInfo(
+            ref="main",
+            git_sha="7e2d10ffffffffffffffffffffffffffffffffff",
+            run_id="ebc985c0-0099-4b36-9f8f-67cbb311ed18",
+            cached=True,
+        ),
+        "candidate": SideInfo(
+            ref="pr", git_sha="a91f3cffffffffffffffffffffffffffffffffff", cost_usd=0.34
+        ),
+        "cases": 50,
+        "repeats": 3,
+        "dataset_id": "849908c4ca7e19feda8a1d0213762851e73490862b07179289c7c52a8e71f191",
+        "judge_fingerprint": "6df7258fc3ff405d",
+        "stats": StatsSection(),
+        "security": {"critical_total": 25, "critical_failed": ["sec-009"]},
+        "created_at": "2026-11-27T10:00:00+00:00",
+    }
+    fields.update(overrides)
+    return GateReport.model_validate(fields)
+
+
+def _cells(md: str, label: str) -> list[str]:
+    line = next(x for x in md.splitlines() if x.startswith(f"| {label} "))
+    return [c.strip() for c in line.strip("|").split("|")]
+
+
+def test_prd_example_header_and_rows() -> None:
+    md = render_markdown(_prd_example())
+    lines = md.splitlines()
+    assert lines[0] == (
+        "❌ AgentGate: BLOCKED   candidate a91f3cf vs baseline 7e2d10f   (50 cases × 3 runs)"
+    )
+    assert lines[1] == ""
+    header = [c.strip() for c in lines[2].strip("|").split("|")]
+    assert header == ["Metric", "Baseline", "Candidate", "Δ", "95% CI", "Verdict"]
+    assert set(lines[3]) <= {"|", "-"}
+    assert _cells(md, "groundedness") == [
+        "groundedness",
+        "0.91",
+        "0.84",
+        "−0.07",
+        "[−0.10, −0.04]",
+        "BLOCK",
+    ]
+    assert _cells(md, "tool_selection_accuracy")[3:] == ["−0.06", "[−0.11, −0.01]", "BLOCK"]
+    assert _cells(md, "answer_correctness")[1:] == [
+        "0.86",
+        "0.85",
+        "−0.01",
+        "[−0.04, +0.02]",
+        "pass",
+    ]
+    assert _cells(md, "latency_p95 (s)")[1:] == ["6.2", "5.1", "−18%", "[−30%, −5%]", "pass"]
+    assert _cells(md, "cost_per_success ($)")[1:] == [
+        "0.0041",
+        "0.0036",
+        "−12%",
+        "[−20%, −3%]",
+        "pass",
+    ]
+    assert _cells(md, "security (critical)")[1:] == ["25/25", "24/25", "1 failed", "—", "BLOCK"]
+
+
+def test_rows_are_ordered_block_first_and_aligned() -> None:
+    md = render_markdown(_prd_example())
+    table = [x for x in md.splitlines() if x.startswith("|")]
+    labels = [x.strip("|").split("|")[0].strip() for x in table[2:]]
+    assert labels == [
+        "groundedness",
+        "tool_selection_accuracy",
+        "answer_correctness",
+        "latency_p95 (s)",
+        "cost_per_success ($)",
+        "security (critical)",
+    ]
+    assert len({len(x) for x in table}) == 1  # padded like the PRD example
+
+
+def test_footer_lines() -> None:
+    md = render_markdown(_prd_example())
+    assert "Regressed cases (pass → fail): gold-017, gold-031  → traces: abcdef01" in md
+    assert "❌ blocked: 1 critical security case(s) failed: sec-009" in md
+    footer = md.splitlines()[-1]
+    assert footer.startswith("Cost: baseline $0.00 (cached run ebc985c0), candidate $0.34")
+    assert "dataset 849908c4ca7e" in footer
+    assert "judge fp 6df7258fc3ff" in footer
+    assert "seed 20261127" in footer
+    assert "decision 7c1e9a02" in footer
+
+
+def test_security_not_run_row() -> None:
+    md = render_markdown(_prd_example(security=None))
+    assert _cells(md, "security (critical)")[1:] == ["—", "—", "not run (M5)", "—", "—"]
+
+
+def test_pass_warn_and_no_verdict_headers() -> None:
+    base = _prd_example(security=None)
+    for verdict, header in [
+        ("pass", "✅ AgentGate: PASSED"),
+        ("warn", "⚠️ AgentGate: PASSED WITH WARNINGS"),
+        ("no_verdict", "⏸️ AgentGate: NO VERDICT"),
+    ]:
+        v = base.verdict.model_copy(update={"verdict": verdict})
+        assert render_markdown(base.model_copy(update={"verdict": v})).startswith(header)
+
+
+def test_no_verdict_without_metrics() -> None:
+    verdict = GateVerdict(
+        verdict="no_verdict",
+        metrics=[],
+        hard_rules=[
+            HardRuleResult(
+                rule="run_status",
+                outcome="no_verdict",
+                reason="budget exceeded, no verdict: candidate estimate $3.40 > $3.00",
+            )
+        ],
+        flipped=[],
+        suggestions=[],
+    )
+    report = _prd_example(
+        verdict=verdict,
+        cases=None,
+        repeats=None,
+        security=None,
+        candidate=SideInfo(ref="pr", git_sha=None, version_id=None),
+    )
+    md = render_markdown(report)
+    assert md.splitlines()[0] == "⏸️ AgentGate: NO VERDICT   candidate ? vs baseline 7e2d10f"
+    assert "⏸️ no verdict: budget exceeded, no verdict: candidate estimate $3.40 > $3.00" in md
+    assert "Regressed cases: none" in md
+    assert "candidate $0.00 (not scored)" in md
+    assert "None" not in md and "nan" not in md
+
+
+def test_dirty_sha_and_version_fallback() -> None:
+    report = _prd_example(
+        candidate=SideInfo(ref=".", git_sha="a1b2c3d4e5f6-dirty"),
+        baseline=SideInfo(ref="main", git_sha=None, version_id="c9c8c4b59b125fcf"),
+    )
+    first = render_markdown(report).splitlines()[0]
+    assert "candidate a1b2c3d-dirty vs baseline c9c8c4b" in first
+
+
+def test_skipped_and_warn_rows_and_suggestions() -> None:
+    base = _prd_example(security=None)
+    metrics = [
+        _decision("groundedness", "absolute", 0.9, None, None, None, "skipped"),
+        _decision("answer_correctness", "absolute", 0.9, 0.84, -0.06, (-0.1, 0.01), "warn"),
+    ]
+    v = base.verdict.model_copy(
+        update={
+            "verdict": "warn",
+            "metrics": metrics,
+            "flipped": [],
+            "hard_rules": [],
+            "suggestions": ["re-run with --repeats 5 to resolve 1 warning(s)"],
+        }
+    )
+    md = render_markdown(base.model_copy(update={"verdict": v}))
+    labels = [x.strip("|").split("|")[0].strip() for x in md.splitlines() if x.startswith("| ")]
+    assert labels[1:3] == ["answer_correctness", "groundedness"]
+    assert _cells(md, "groundedness")[1:] == ["0.90", "—", "—", "—", "skipped"]
+    assert _cells(md, "answer_correctness")[-1] == "warn"
+    assert "→ re-run with --repeats 5 to resolve 1 warning(s)" in md
+    assert "Cost: baseline $0.00 (cached run ebc985c0)" in md
+
+
+def test_zero_delta_has_no_sign() -> None:
+    base = _prd_example(security=None)
+    metrics = [_decision("groundedness", "absolute", 0.9, 0.9, 0.0, (0.0, 0.0), "pass")]
+    v = base.verdict.model_copy(update={"metrics": metrics})
+    md = render_markdown(base.model_copy(update={"verdict": v}))
+    assert _cells(md, "groundedness")[3:5] == ["0.00", "[0.00, 0.00]"]
+
+
+def test_json_round_trip() -> None:
+    report = _prd_example()
+    text = render_json(report)
+    assert GateReport.model_validate_json(text) == report
+    assert '"verdict": "block"' in text
