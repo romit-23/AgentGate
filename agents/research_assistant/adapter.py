@@ -99,8 +99,8 @@ class ResearchAssistantAdapter:
         _, version = self._ready()
         if ref not in CURRENT_REFS:
             raise ValueError(
-                f"cannot load {ref!r}: Milestone 3 scores the current checkout only "
-                "(use --version HEAD); other git refs arrive in Milestone 4"
+                f"cannot load {ref!r}: the adapter scores the checkout it was imported from; "
+                "use `agentgate run --baseline <ref> --candidate <ref>` to gate git refs"
             )
         return version
 

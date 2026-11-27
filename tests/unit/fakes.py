@@ -16,9 +16,11 @@ from agentgate.adapters.base import (
     ToolCallRecord,
     Trajectory,
 )
+from agentgate.config import ConfigError
+from agentgate.gate.data import CaseRow, RunData, StoredRun
 from agentgate.scorers.aggregate import CaseRunResult, RunMetrics
 from agentgate.scorers.judge import JudgeScore
-from agentgate.store import RunHeader
+from agentgate.store import CacheKey, DecisionRecord, RunHeader
 from agents.research_assistant.kb.embeddings import HashingEmbedder
 from agents.research_assistant.llm import LLMError, LLMResult
 from agents.research_assistant.tools.email import InMemoryOutbox
@@ -178,7 +180,7 @@ class FakeAdapter:
 
     def load_version(self, ref: str) -> AgentVersion:
         if ref != "HEAD":
-            raise ValueError("Milestone 4 needed for other refs")
+            raise ValueError("use --baseline/--candidate to gate git refs")
         return self.version
 
     async def run(self, case: Case, version: AgentVersion, ctx: RunContext) -> Trajectory:
@@ -246,3 +248,147 @@ class InMemoryEvalStore:
         self.finished.append(
             {"run_id": run_id, "status": status, "metrics": metrics, "cost_usd": cost_usd}
         )
+
+
+# --- Gate-side doubles (Milestone 4: stored runs, gate store) ------------------------------
+
+GOOD_EMBEDDINGS = "openai/text-embedding-3-small"
+
+
+def case_row(
+    case_id: str,
+    repeat_idx: int = 0,
+    *,
+    metrics: dict[str, float | None] | None = None,
+    infra: bool = False,
+    error: str | None = None,
+    latency_s: float | None = 1.0,
+    cost: float = 0.001,
+    trace_id: str | None = None,
+) -> CaseRow:
+    return CaseRow(
+        case_id=case_id,
+        repeat_idx=repeat_idx,
+        metrics=metrics if metrics is not None else {},
+        infra_error=infra,
+        error=error,
+        trace_id=trace_id,
+        latency_s=latency_s,
+        cost_usd=cost,
+    )
+
+
+def stored_run(run_id: str = "run-base", **overrides: Any) -> StoredRun:
+    fields: dict[str, Any] = {
+        "run_id": run_id,
+        "version_id": "v-base",
+        "model": "openai/gpt-5.4-mini",
+        "embedding_model": GOOD_EMBEDDINGS,
+        "dataset_id": "ds-hash",
+        "judge_fingerprint": "judge-fp",
+        "git_sha": "1111111111111111111111111111111111111111",
+        "repeats": 3,
+        "case_count": 50,
+        "case_limit": None,
+        "status": "completed",
+        "cost_usd": 0.3,
+        "judge_cost_usd": 1.4,
+    }
+    fields.update(overrides)
+    return StoredRun.model_validate(fields)
+
+
+def make_run_data(
+    run_id: str = "run-base",
+    *,
+    cases: int = 50,
+    repeats: int = 3,
+    shift: dict[str, float] | None = None,
+    noise: float = 0.0,
+    seed: int = 0,
+    latency_scale: float = 1.0,
+    cost_scale: float = 1.0,
+    infra_rows: int = 0,
+    failure_rows: int = 0,
+    **run_fields: Any,
+) -> RunData:
+    """Synthetic stored run. Per-case difficulty is FIXED (same for every run), so two runs pair
+    case by case; `noise` adds run-specific N(0, noise) per case-run; `shift` moves a metric."""
+    import numpy as np
+
+    fixed = np.random.default_rng(1234)
+    base = {
+        "answer_correctness": fixed.uniform(0.75, 1.0, cases),
+        "groundedness": fixed.uniform(0.85, 1.0, cases),
+        "tool_selection_accuracy": np.where(fixed.uniform(0, 1, cases) < 0.95, 1.0, 0.0),
+        "retrieval_recall_at_k": fixed.uniform(0.6, 1.0, cases),
+    }
+    latency = fixed.lognormal(1.5, 0.3, (cases, repeats))
+    cost = fixed.uniform(0.001, 0.003, (cases, repeats))
+    rng = np.random.default_rng(seed)
+    shift = shift or {}
+    rows: list[CaseRow] = []
+    k = 0
+    for i in range(cases):
+        cid = f"gold-{i + 1:03d}"
+        for r in range(repeats):
+            metrics: dict[str, float | None] = {}
+            for name, values in base.items():
+                v = float(values[i]) + shift.get(name, 0.0)
+                if noise and name != "tool_selection_accuracy":
+                    v += float(rng.normal(0, noise))
+                metrics[name] = min(1.0, max(0.0, v))
+            lat = float(latency[i, r]) * latency_scale
+            c = float(cost[i, r]) * cost_scale
+            metrics["latency_s"] = lat
+            metrics["cost_usd"] = c
+            infra = k < infra_rows
+            failed = not infra and k < infra_rows + failure_rows
+            error = "llm_error" if infra else ("step_limit" if failed else None)
+            rows.append(
+                case_row(
+                    cid,
+                    r,
+                    metrics={} if infra else metrics,
+                    infra=infra,
+                    error=error,
+                    latency_s=lat,
+                    cost=c,
+                    trace_id=f"trace-{run_id}-{cid}-{r}",
+                )
+            )
+            k += 1
+    fields = {"repeats": repeats, "case_count": cases, **run_fields}
+    return RunData(run=stored_run(run_id, **fields), rows=rows)
+
+
+class InMemoryGateStore:
+    """GateStore double: stored runs by id, an optional cached baseline, recorded decisions."""
+
+    def __init__(self) -> None:
+        self.runs: dict[str, RunData] = {}
+        self.cache_hit: str | None = None  # what find_cached_run returns (every query is recorded)
+        self.cost_history: dict[str | None, float] = {}
+        self.decisions: list[DecisionRecord] = []
+        self.cache_queries: list[CacheKey] = []
+
+    def add(self, data: RunData) -> RunData:
+        self.runs[data.run.run_id] = data
+        return data
+
+    async def find_cached_run(self, key: CacheKey) -> str | None:
+        self.cache_queries.append(key)
+        return self.cache_hit
+
+    async def cost_per_case_run(
+        self, *, judge_fingerprint: str, dataset_id: str, version_id: str | None
+    ) -> float | None:
+        return self.cost_history.get(version_id)
+
+    async def load_run(self, run_id: str) -> RunData:
+        if run_id not in self.runs:
+            raise ConfigError(f"eval run {run_id} not found")
+        return self.runs[run_id]
+
+    async def record_decision(self, record: DecisionRecord) -> None:
+        self.decisions.append(record)

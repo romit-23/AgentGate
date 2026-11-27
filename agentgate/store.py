@@ -7,10 +7,12 @@ psycopg opens an implicit transaction on the first statement, so every write use
 
 from __future__ import annotations
 
+import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from datetime import datetime
 from decimal import Decimal
-from typing import Literal, Protocol
+from typing import Any, Literal, Protocol
 
 from psycopg.types.json import Jsonb
 from psycopg_pool import AsyncConnectionPool
@@ -18,6 +20,7 @@ from pydantic import BaseModel
 
 from agentgate.adapters.base import AgentVersion
 from agentgate.config import ConfigError
+from agentgate.gate.data import CaseRow, RunData, StoredRun
 from agentgate.scorers.aggregate import CaseRunResult, RunMetrics
 
 RunStatus = Literal["running", "completed", "failed", "budget_exceeded"]
@@ -59,6 +62,49 @@ class EvalStore(Protocol):
     ) -> None: ...
 
 
+class CacheKey(BaseModel):
+    """What a cached baseline run must match (PRD 7.5, plus repeats and full coverage)."""
+
+    version_id: str
+    dataset_id: str
+    judge_fingerprint: str
+    repeats: int
+    case_count: int
+
+
+class DecisionRecord(BaseModel):
+    """One `gate_decisions` row (migrations/0005_gate_decisions.sql)."""
+
+    decision_id: str
+    baseline_run_id: str | None
+    candidate_run_id: str | None
+    baseline_ref: str | None
+    candidate_ref: str | None
+    verdict: str
+    metric_deltas: list[dict[str, Any]]
+    reasons: list[str]
+    flipped_cases: list[dict[str, Any]]
+    report: dict[str, Any]
+    seed: int
+    resamples: int
+    pr_number: int | None
+    git_sha: str
+
+
+class GateStore(Protocol):
+    """What the gate reads and writes (baseline cache, cost history, stored runs, verdicts)."""
+
+    async def find_cached_run(self, key: CacheKey) -> str | None: ...
+
+    async def cost_per_case_run(
+        self, *, judge_fingerprint: str, dataset_id: str, version_id: str | None
+    ) -> float | None: ...
+
+    async def load_run(self, run_id: str) -> RunData: ...
+
+    async def record_decision(self, record: DecisionRecord) -> None: ...
+
+
 _INSERT_VERSION = """
 INSERT INTO agent_versions (version_id, model, temperature, prompt_hashes, config_json)
 VALUES (%s, %s, %s, %s, %s)
@@ -90,6 +136,45 @@ _FINISH_RUN = """
 UPDATE eval_runs
 SET status = %s, metrics_json = %s, cost_usd = %s, judge_cost_usd = %s, finished_at = now()
 WHERE run_id = %s
+"""
+
+
+# Only complete, full-dataset runs are baselines (docs/TODO.md, M3 review).
+_FIND_CACHED = """
+SELECT run_id FROM eval_runs
+WHERE version_id = %s AND dataset_id = %s AND judge_fingerprint = %s AND repeats = %s
+  AND status = 'completed' AND case_limit IS NULL AND case_count = %s
+ORDER BY finished_at DESC NULLS LAST
+LIMIT 1
+"""
+_COST_HISTORY = """
+SELECT (cost_usd + judge_cost_usd) / NULLIF(case_count * repeats, 0)
+FROM eval_runs
+WHERE judge_fingerprint = %s AND dataset_id = %s AND status = 'completed' AND case_limit IS NULL
+  AND (%s::text IS NULL OR version_id = %s)
+ORDER BY finished_at DESC NULLS LAST
+LIMIT 1
+"""
+_LOAD_RUN = """
+SELECT r.run_id, r.version_id, v.model, v.config_json -> 'retrieval_config' ->> 'embedding_model',
+       r.dataset_id, r.judge_fingerprint, r.git_sha, r.repeats, r.case_count, r.case_limit,
+       r.status, r.cost_usd, r.judge_cost_usd, r.metrics_json, r.finished_at
+FROM eval_runs r JOIN agent_versions v USING (version_id)
+WHERE r.run_id = %s
+"""
+_LOAD_ROWS = """
+SELECT case_id, repeat_idx, metrics_json, infra_error, error, trace_id,
+       (trajectory_json ->> 'latency_ms')::float,
+       COALESCE((metrics_json ->> 'cost_usd')::float, (trajectory_json ->> 'cost_usd')::float, 0)
+FROM case_results
+WHERE run_id = %s
+ORDER BY case_id, repeat_idx
+"""
+_INSERT_DECISION = """
+INSERT INTO gate_decisions (decision_id, baseline_run_id, candidate_run_id, baseline_ref,
+                            candidate_ref, verdict, metric_deltas_json, reasons, flipped_cases,
+                            report_json, seed, resamples, pr_number, git_sha)
+VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
 """
 
 
@@ -168,6 +253,102 @@ class PostgresEvalStore:
                 ),
             )
 
+    # --- gate (GateStore) ----------------------------------------------------------------------
+
+    async def find_cached_run(self, key: CacheKey) -> str | None:
+        params = (
+            key.version_id,
+            key.dataset_id,
+            key.judge_fingerprint,
+            key.repeats,
+            key.case_count,
+        )
+        async with self.pool.connection(timeout=POOL_TIMEOUT_S) as conn:
+            cur = await conn.execute(_FIND_CACHED, params)
+            row = await cur.fetchone()
+        return str(row[0]) if row else None
+
+    async def cost_per_case_run(
+        self, *, judge_fingerprint: str, dataset_id: str, version_id: str | None
+    ) -> float | None:
+        params = (judge_fingerprint, dataset_id, version_id, version_id)
+        async with self.pool.connection(timeout=POOL_TIMEOUT_S) as conn:
+            cur = await conn.execute(_COST_HISTORY, params)
+            row = await cur.fetchone()
+        return float(row[0]) if row and row[0] is not None else None
+
+    async def load_run(self, run_id: str) -> RunData:
+        try:
+            uuid.UUID(run_id)
+        except ValueError:
+            raise ConfigError(f"not a run id: {run_id!r} (use the full uuid)") from None
+        async with self.pool.connection(timeout=POOL_TIMEOUT_S) as conn:
+            cur = await conn.execute(_LOAD_RUN, (run_id,))
+            head = await cur.fetchone()
+            if head is None:
+                raise ConfigError(f"eval run {run_id} not found")
+            cur = await conn.execute(_LOAD_ROWS, (run_id,))
+            rows = await cur.fetchall()
+        return RunData(run=_stored_run(head), rows=[_case_row(r) for r in rows])
+
+    async def record_decision(self, record: DecisionRecord) -> None:
+        async with self.pool.connection(timeout=POOL_TIMEOUT_S) as conn, conn.transaction():
+            await conn.execute(
+                _INSERT_DECISION,
+                (
+                    record.decision_id,
+                    record.baseline_run_id,
+                    record.candidate_run_id,
+                    record.baseline_ref,
+                    record.candidate_ref,
+                    record.verdict,
+                    Jsonb(record.metric_deltas),
+                    Jsonb(record.reasons),
+                    Jsonb(record.flipped_cases),
+                    Jsonb(record.report),
+                    record.seed,
+                    record.resamples,
+                    record.pr_number,
+                    record.git_sha,
+                ),
+            )
+
+
+def _stored_run(row: tuple[Any, ...]) -> StoredRun:
+    metrics: dict[str, Any] = row[13] or {}
+    finished: datetime | None = row[14]
+    return StoredRun(
+        run_id=str(row[0]),
+        version_id=row[1],
+        model=row[2],
+        embedding_model=row[3],
+        dataset_id=row[4],
+        judge_fingerprint=row[5],
+        git_sha=row[6],
+        repeats=row[7],
+        case_count=row[8],
+        case_limit=row[9],
+        status=row[10],
+        cost_usd=float(row[11]),
+        judge_cost_usd=float(row[12]),
+        judge_error_rate=float(metrics.get("judge_error_rate") or 0.0),
+        finished_at=finished.isoformat() if finished is not None else None,
+    )
+
+
+def _case_row(row: tuple[Any, ...]) -> CaseRow:
+    latency_ms: float | None = row[6]
+    return CaseRow(
+        case_id=row[0],
+        repeat_idx=row[1],
+        metrics=row[2] or {},
+        infra_error=row[3],
+        error=row[4],
+        trace_id=row[5],
+        latency_s=latency_ms / 1000 if latency_ms is not None else None,
+        cost_usd=float(row[7]),
+    )
+
 
 @asynccontextmanager
 async def open_store(database_url: str) -> AsyncIterator[PostgresEvalStore]:
@@ -181,7 +362,9 @@ async def open_store(database_url: str) -> AsyncIterator[PostgresEvalStore]:
 
 async def ensure_schema(store: PostgresEvalStore) -> None:
     async with store.pool.connection(timeout=POOL_TIMEOUT_S) as conn:
-        cur = await conn.execute("SELECT to_regclass('public.case_results')")
+        cur = await conn.execute(
+            "SELECT to_regclass('public.case_results'), to_regclass('public.gate_decisions')"
+        )
         row = await cur.fetchone()
-    if row is None or row[0] is None:
+    if row is None or row[0] is None or row[1] is None:
         raise ConfigError("eval tables are missing: run `make migrate` first")

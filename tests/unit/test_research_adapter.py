@@ -130,7 +130,7 @@ async def test_eval_ids_reach_tracing_on_both_invocations(
 def test_only_the_current_checkout_can_be_loaded() -> None:
     adapter, _ = _adapter([assistant("x")])
     assert adapter.load_version("HEAD") == TEST_VERSION
-    with pytest.raises(ValueError, match="Milestone 4"):
+    with pytest.raises(ValueError, match="--baseline <ref> --candidate <ref>"):
         adapter.load_version("main")
 
 

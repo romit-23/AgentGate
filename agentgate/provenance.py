@@ -49,15 +49,16 @@ def _parse_cases(path: Path, text: str) -> list[Case]:
     return cases
 
 
-def _git(repo: Path, *args: str) -> str | None:
+def run_git(repo: Path, *args: str, timeout: float = GIT_TIMEOUT_S) -> str | None:
+    """stdout of `git <args>` run in `repo`, or None if git failed, timed out or is missing."""
     try:
-        # Fixed argv, no shell, no user input.
+        # argv list, no shell. Callers pass user-given refs only after rejecting a leading "-".
         proc = subprocess.run(  # noqa: S603
             ["git", *args],  # noqa: S607
             cwd=repo,
             capture_output=True,
             text=True,
-            timeout=GIT_TIMEOUT_S,
+            timeout=timeout,
             check=False,
         )
     except (OSError, subprocess.SubprocessError):
@@ -67,8 +68,8 @@ def _git(repo: Path, *args: str) -> str | None:
 
 def git_sha(repo: Path) -> str:
     """HEAD commit, with `-dirty` when the working tree has uncommitted changes."""
-    head = _git(repo, "rev-parse", "HEAD")
+    head = run_git(repo, "rev-parse", "HEAD")
     if not head:
         return "unknown"
-    status = _git(repo, "status", "--porcelain")
+    status = run_git(repo, "status", "--porcelain")
     return head.strip() + ("-dirty" if status else "")
