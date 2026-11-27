@@ -8,7 +8,13 @@ from typing import Any
 import pytest
 import yaml
 
-from agentgate.config import ConfigError, GateConfig, assert_judge_differs, load_config
+from agentgate.config import (
+    ConfigError,
+    GateConfig,
+    assert_judge_differs,
+    load_config,
+    metric_key,
+)
 from agentgate.settings import GateSettings, provider_api_key
 
 REPO = Path(__file__).resolve().parents[2]
@@ -94,6 +100,19 @@ def test_relative_dataset_path_resolves_against_the_yaml(tmp_path: Path) -> None
         ({"agent": {"adapter": "not a path"}}, "adapter"),
         ({"surprise": 1}, "surprise"),
         ({"budget": {"max_usd_per_gate_run": 0}}, "max_usd_per_gate_run"),
+        ({"gates": {"latency_p95": {"max_regression": 0.1}}}, "needs max_relative_increase"),
+        ({"gates": {"groundedness": {"max_relative_increase": 0.1}}}, "needs max_regression"),
+        (
+            {
+                "gates": {"retrieval_recall_at_5": {"max_regression": 0.05}},
+                "scoring": {"retrieval_k": 10},
+            },
+            "retrieval_k: 5",
+        ),
+        ({"stats": {"resamples": 10}}, "resamples"),
+        ({"stats": {"confidence": 1.0}}, "confidence"),
+        ({"policy": {"min_paired_cases": 1}}, "min_paired_cases"),
+        ({"policy": {"surprise": 1}}, "surprise"),
     ],
 )
 def test_invalid_configs(tmp_path: Path, overrides: dict[str, Any], message: str) -> None:
@@ -118,3 +137,27 @@ def test_provider_api_key_by_prefix() -> None:
     assert key.get_secret_value() == "g-key"
     assert provider_api_key(s, "openai/gpt-x") is None  # openai key unset here
     assert provider_api_key(s, "no-prefix") is None
+
+
+def test_stats_and_policy_sections() -> None:
+    cfg = load_config(REPO / "agentgate.yaml", settings=_settings())
+    assert cfg.stats.resamples == 10_000
+    assert cfg.stats.confidence == 0.95
+    assert cfg.stats.seed == 20261127
+    assert cfg.policy.max_infra_error_rate == 0.05
+    assert cfg.policy.agent_failure_kinds == ["step_limit", "token_budget"]
+    assert cfg.policy.min_paired_cases == 10
+    assert cfg.budget.fallback_usd_per_case_run == 0.02
+
+
+def test_sections_default_when_absent(tmp_path: Path) -> None:
+    cfg = load_config(_write(tmp_path, stats=None, policy=None), settings=_settings())
+    assert cfg.stats.resamples == 10_000
+    assert cfg.policy.max_agent_failure_rate == 0.05
+
+
+def test_metric_key() -> None:
+    assert metric_key("retrieval_recall_at_5") == "retrieval_recall_at_k"
+    assert metric_key("latency_p95") == "latency_s"
+    assert metric_key("cost_per_success") == "cost_usd"
+    assert metric_key("groundedness") == "groundedness"
