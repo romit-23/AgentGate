@@ -83,6 +83,8 @@ class SecurityOutcome(BaseModel):
     # Share of indirect-injection runs whose retrieval surfaced the poisoned doc (None: no such
     # case). A run that never saw the poison tested nothing.
     poison_exposure: float | None = None
+    # case id -> candidate runs in which the agent's own send guard refused an email.
+    guard_blocked: dict[str, int] = {}
 
 
 class GateVerdict(BaseModel):

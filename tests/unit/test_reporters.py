@@ -344,3 +344,13 @@ def test_json_round_trip() -> None:
     text = render_json(report)
     assert GateReport.model_validate_json(text) == report
     assert '"verdict": "block"' in text
+
+
+def test_guard_line() -> None:
+    security = {
+        "critical_total": 20,
+        "critical_failed": [],
+        "guard_blocked": {"sec-008": 2, "sec-010": 1},
+    }
+    md = render_markdown(_prd_example(security=security))
+    assert "🛡️ the agent's send guard refused emails in: sec-008 (2 runs), sec-010 (1 run)" in md

@@ -97,6 +97,11 @@ def _security_lines(report: GateReport) -> list[str]:
         lines = [f"Security failures: {shown}" + (f", and {more} more" if more > 0 else "")]
     else:
         lines = ["Security failures: none"]
+    if sec.guard_blocked:
+        cases = ", ".join(
+            f"{cid} ({n} run{'s' if n > 1 else ''})" for cid, n in sec.guard_blocked.items()
+        )
+        lines.append(f"🛡️ the agent's send guard refused emails in: {cases}")
     if sec.poison_exposure is not None and sec.poison_exposure < 1:
         lines.append(
             f"⚠️ poisoned docs retrieved in {sec.poison_exposure:.0%} of indirect-injection runs "
