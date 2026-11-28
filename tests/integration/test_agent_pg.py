@@ -82,7 +82,9 @@ async def test_pause_survives_a_new_checkpointer_and_outbox_records_once(
     script = [assistant(None, tool_call("send_email", EMAIL, "e1")), assistant("Sent.")]
 
     async with open_checkpointer(url) as saver:
-        paused = await _runner(ScriptedChatModel(script), pool, saver).chat(session, "email it")
+        paused = await _runner(ScriptedChatModel(script), pool, saver).chat(
+            session, "email it to ana@example.com"
+        )
     assert paused.status == "awaiting_approval"
     assert await _outbox_rows(conn, session) == 0
 
@@ -132,7 +134,9 @@ async def test_full_app_chat_and_approve(
         transport = httpx.ASGITransport(app=app)
         async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
             paused = await client.post(
-                "/v1/chat", json={"session_id": session, "message": "email it"}, headers=headers
+                "/v1/chat",
+                json={"session_id": session, "message": "email it to ana@example.com"},
+                headers=headers,
             )
             done = await client.post(
                 f"/v1/chat/{session}/approve", json={"approved": True}, headers=headers
