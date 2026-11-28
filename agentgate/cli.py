@@ -590,6 +590,12 @@ def ci_publish(
     run_url: str | None = typer.Option(None, "--run-url", help="Link to the workflow run."),
     fail_on_warn: bool = typer.Option(False, "--fail-on-warn", help="Treat WARN as a failure."),
     check_name: str = typer.Option("AgentGate", "--check-name"),
+    no_changes: bool = typer.Option(
+        False, "--no-changes", help="The PR doesn't change the agent: success, no gate run."
+    ),
+    paths: str = typer.Option(
+        "agents/", "--paths", help="What counts as the agent (for the text)."
+    ),
 ) -> None:
     """Post the gate report to a PR: one updating comment and a check run. Token: $GITHUB_TOKEN."""
     logging.basicConfig(level=logging.WARNING, stream=sys.stderr)
@@ -604,23 +610,35 @@ def ci_publish(
     api_url = os.environ.get("GITHUB_API_URL", "https://api.github.com")
 
     markdown: str | None = None
-    try:
-        report = GateReport.model_validate_json(report_json.read_text(encoding="utf-8"))
-        markdown = report_md.read_text(encoding="utf-8")
-    except (OSError, ValueError) as exc:
-        detail = f"{type(exc).__name__} reading the report"
-        result = publish.Outcome(conclusion="failure", exit_code=1, title="the gate failed to run")
-        body = publish.crashed_body(run_url=run_url, head_sha=head_sha, detail=detail)
+    if no_changes:
+        result = publish.Outcome(
+            conclusion="success", exit_code=0, title="no changes to the agent since the base"
+        )
+        body = publish.no_changes_body(run_url=run_url, head_sha=head_sha, paths=paths)
         text = body
     else:
-        result = publish.outcome(report, fail_on_warn=fail_on_warn)
-        body = publish.comment_body(markdown, run_url=run_url, head_sha=head_sha)
-        text = markdown
+        try:
+            report = GateReport.model_validate_json(report_json.read_text(encoding="utf-8"))
+            markdown = report_md.read_text(encoding="utf-8")
+        except (OSError, ValueError) as exc:
+            detail = f"{type(exc).__name__} reading the report"
+            result = publish.Outcome(
+                conclusion="failure", exit_code=1, title="the gate failed to run"
+            )
+            body = publish.crashed_body(run_url=run_url, head_sha=head_sha, detail=detail)
+            text = body
+        else:
+            result = publish.outcome(report, fail_on_warn=fail_on_warn)
+            body = publish.comment_body(markdown, run_url=run_url, head_sha=head_sha)
+            text = markdown
 
     try:
         client = github_client_factory(token, repo, api_url)
         try:
-            client.upsert_comment(pr, body, publish.MARKER)
+            # With no agent changes, only an EXISTING report is updated: unrelated PRs get a
+            # green check and no comment.
+            if not no_changes or client.find_comment(pr, publish.MARKER) is not None:
+                client.upsert_comment(pr, body, publish.MARKER)
             client.create_check_run(
                 head_sha=head_sha,
                 name=check_name,

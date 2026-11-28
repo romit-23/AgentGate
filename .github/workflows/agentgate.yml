@@ -1,11 +1,12 @@
 name: AgentGate
 
-# Gate pull requests that change the agent (ADR 0007). The gate's own config, datasets and code
-# come from the PR's BASE, so PRs that only touch those are covered by CI, not by the gate.
+# Runs on every pull request; the action gates it only if it changes the agent (`paths` input,
+# default agents/), and otherwise posts a green check at no cost. Not a workflow `paths:` filter:
+# once a fix commit reverts the change, that filter would never run again and the PR would be
+# left without a check on its new head (ADR 0007). The gate's config, datasets and code come
+# from the PR's BASE.
 on:
   pull_request:
-    paths:
-      - "agents/**"
 
 permissions:
   contents: read
