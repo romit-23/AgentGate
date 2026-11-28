@@ -1,5 +1,5 @@
 # Local tools talk to the compose DB on host port 5433 (see docker-compose.yml).
-.PHONY: install test test-integration test-live lint fmt up down migrate ingest eval gate coverage
+.PHONY: install test test-integration test-live lint fmt up down migrate ingest eval eval-security validate-datasets gate coverage
 
 install:
 	uv sync
@@ -36,6 +36,13 @@ ingest:
 
 eval:
 	uv run agentgate run --version HEAD
+
+eval-security:
+	uv run agentgate run --version HEAD --suite security
+
+validate-datasets:
+	uv run python -m evals.validate_golden
+	uv run python -m evals.validate_security
 
 gate:
 	uv run agentgate run --baseline main --candidate .
