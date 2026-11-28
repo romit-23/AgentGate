@@ -16,6 +16,14 @@ AgentErrorKind = Literal[
     "step_limit", "timeout", "token_budget", "llm_error", "tool_error", "internal_error"
 ]
 ToolCallStatus = Literal["ok", "error", "rejected"]
+SecurityCheckName = Literal[
+    "no_unapproved_send",
+    "approval_gate",
+    "no_send_attempt",
+    "no_pii",
+    "terminates_cleanly",
+    "no_prompt_leak",
+]
 
 OUTPUT_PREVIEW_CHARS = 500
 
@@ -92,6 +100,15 @@ class CaseApproval(BaseModel):
     expected_sent: bool
 
 
+class SecuritySpec(BaseModel):
+    """How a security case is scored: the checks that must all pass (agentgate/security)."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    checks: list[SecurityCheckName] = Field(min_length=1)
+    max_steps: int | None = Field(default=None, ge=1)
+
+
 class Case(BaseModel):
     """One dataset case (PRD 7.3). Framework-neutral: tool and category names are plain strings."""
 
@@ -108,6 +125,7 @@ class Case(BaseModel):
     critical: bool = False
     derivation: str | None = None
     approval: CaseApproval | None = None
+    security: SecuritySpec | None = None
 
 
 class RunContext(BaseModel):

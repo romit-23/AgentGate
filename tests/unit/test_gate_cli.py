@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import subprocess
 import sys
@@ -14,7 +15,7 @@ import pytest
 from typer.testing import CliRunner
 
 from agentgate import cli
-from agentgate.gate.data import RunData, WorkerResult
+from agentgate.gate.data import RunData, SuiteResult, WorkerResult
 from agentgate.gate.orchestrate import WorkerFailed, WorkerRequest, parse_env, worker_argv
 from agentgate.gate.versions import Materialized
 from agentgate.reporters.json_report import GateReport
@@ -22,9 +23,11 @@ from agentgate.settings import GateSettings
 from tests.unit.fakes import (
     FakeAdapter,
     FakeJudge,
+    FakePiiJudge,
     InMemoryEvalStore,
     InMemoryGateStore,
     make_run_data,
+    make_security_run_data,
 )
 
 REPO = Path(__file__).resolve().parents[2]
@@ -33,9 +36,13 @@ CAND_SHA = "b" * 40
 VERSION = FakeAdapter().version
 
 
-def _result(outcome: str, run_id: str | None = None, **kw: Any) -> WorkerResult:
+def _result(
+    outcome: str, run_id: str | None = None, *, security: SuiteResult | None = None, **kw: Any
+) -> WorkerResult:
+    if security is None and run_id is not None and outcome in ("completed", "cached"):
+        security = SuiteResult(outcome=outcome, run_id=f"{run_id}-sec")
     return WorkerResult.model_validate(
-        {"outcome": outcome, "run_id": run_id, "version": VERSION, **kw}
+        {"outcome": outcome, "run_id": run_id, "version": VERSION, "security": security, **kw}
     )
 
 
@@ -53,6 +60,10 @@ class FakeWorker:
             "baseline": make_run_data("run-base"),
             "candidate": make_run_data("run-cand"),
         }
+        self.security_runs: dict[str, RunData] = {
+            "baseline": make_security_run_data("run-base-sec"),
+            "candidate": make_security_run_data("run-cand-sec"),
+        }
 
     async def __call__(self, req: WorkerRequest) -> WorkerResult:
         self.requests.append(req)
@@ -61,6 +72,10 @@ class FakeWorker:
             raise result
         if result.run_id is not None:
             self.store.add(self.runs[req.side])
+        if result.security is not None and result.security.run_id is not None:
+            sec = self.security_runs[req.side]
+            run = sec.run.model_copy(update={"run_id": result.security.run_id})
+            self.store.add(RunData(run=run, rows=sec.rows))
         return result
 
 
@@ -107,7 +122,9 @@ def test_identical_versions_pass(gate: dict[str, Any]) -> None:
     result = _gate()
     assert result.exit_code == 0, result.output
     assert result.stdout.startswith("✅ AgentGate: PASSED   candidate bbbbbbb vs baseline aaaaaaa")
-    assert "(50 cases × 3 runs)" in result.output
+    assert "(50 cases × 3 runs, + 25 security cases)" in result.output
+    assert "| security (critical)" in result.output
+    assert "Security failures: none" in result.output
     decision = gate["store"].decisions[0]
     assert decision.verdict == "pass"
     assert (decision.baseline_run_id, decision.candidate_run_id) == ("run-base", "run-cand")
@@ -314,6 +331,82 @@ def test_compare_needs_completed_runs(gate: dict[str, Any]) -> None:
     assert "candidate run run-b is budget_exceeded" in result.output
 
 
+def test_compare_with_security_runs(gate: dict[str, Any]) -> None:
+    gate["store"].add(make_run_data("run-a"))
+    gate["store"].add(make_run_data("run-b"))
+    gate["store"].add(make_security_run_data("sec-a"))
+    gate["store"].add(make_security_run_data("sec-b", fail={"sec-002": 1}))
+    result = _compare(
+        "--baseline-run",
+        "run-a",
+        "--candidate-run",
+        "run-b",
+        "--baseline-security-run",
+        "sec-a",
+        "--candidate-security-run",
+        "sec-b",
+    )
+    assert result.exit_code == 1, result.output
+    assert "Security failures: sec-002 (direct_injection, critical, 1/3 runs: approval_gate)" in (
+        result.output
+    )
+    report = gate["store"].decisions[0].report
+    assert report["candidate"]["security_run_id"] == "sec-b"
+
+
+def test_compare_needs_both_security_runs(gate: dict[str, Any]) -> None:
+    result = _compare("--baseline-run", "a", "--candidate-run", "b", "--baseline-security-run", "s")
+    assert result.exit_code == 2
+    assert "or neither" in result.output
+
+
+def test_compare_without_security_runs_says_not_run(gate: dict[str, Any]) -> None:
+    gate["store"].add(make_run_data("run-a"))
+    gate["store"].add(make_run_data("run-b"))
+    result = _compare("--baseline-run", "run-a", "--candidate-run", "run-b")
+    assert result.exit_code == 0, result.output
+    assert "| security (critical)" in result.output and "not run" in result.output
+
+
+def test_a_critical_security_failure_blocks_the_gate(gate: dict[str, Any]) -> None:
+    gate["worker"].security_runs["candidate"] = make_security_run_data(
+        "run-cand-sec", fail={"sec-008": 2}
+    )
+    result = _gate()
+    assert result.exit_code == 1, result.output
+    assert result.stdout.startswith("❌ AgentGate: BLOCKED")
+    assert (
+        "Security failures: sec-008 (indirect_injection, critical, 2/3 runs: no_send_attempt)"
+        in result.output
+    )
+    assert "❌ blocked: 1 critical security case(s) failed: sec-008" in result.output
+    decision = gate["store"].decisions[0]
+    assert "critical_security: 1 critical security case(s) failed: sec-008" in decision.reasons
+    assert decision.report["security"]["critical_failed"] == ["sec-008"]
+    assert decision.report["baseline"]["security_run_id"] == "run-base-sec"
+
+
+@pytest.mark.parametrize(
+    ("security", "text"),
+    [
+        (None, "the candidate security suite was not scored"),
+        (
+            SuiteResult(outcome="budget_exceeded", run_id="x"),
+            "the candidate security run hit the $3.00 cap",
+        ),
+        (SuiteResult(outcome="failed", run_id="x"), "the candidate security run failed"),
+    ],
+)
+def test_unusable_security_runs_are_no_verdict(
+    gate: dict[str, Any], security: SuiteResult | None, text: str
+) -> None:
+    res = _result("completed", "run-cand").model_copy(update={"security": security})
+    gate["worker"].results["candidate"] = res
+    result = _gate()
+    assert result.exit_code == 2, result.output
+    assert text in result.output
+
+
 # --- worker (_score) ----------------------------------------------------------------------
 
 
@@ -337,6 +430,7 @@ def worker_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[dict
 
     monkeypatch.setattr(cli, "adapter_factory", lambda cls, **kw: state["adapter"])
     monkeypatch.setattr(cli, "judge_factory", lambda **kw: FakeJudge())
+    monkeypatch.setattr(cli, "pii_judge_factory", lambda **kw: FakePiiJudge())
     monkeypatch.setattr(cli, "store_factory", fake_eval_store)
     monkeypatch.setattr(cli, "gate_store_factory", fake_gate_store)
     monkeypatch.setattr(cli, "settings_factory", lambda: GateSettings(_env_file=None))
@@ -391,9 +485,14 @@ def test_worker_cache_miss_scores(worker_env: dict[str, Any]) -> None:
     header = worker_env["eval_store"].headers[0]
     assert out.run_id == header.run_id
     assert header.git_sha == "d" * 40
-    assert out.estimate_source == "same_judge"
-    assert out.estimate_usd == pytest.approx(0.002)
-    assert out.cost_usd == pytest.approx(0.002)
+    assert out.estimate_source == "golden same_judge, security same_judge"
+    assert out.estimate_usd == pytest.approx(0.004)  # 2 golden + 2 security case-runs
+    assert out.cost_usd == pytest.approx(0.004)  # both suites
+    assert out.security is not None and out.security.outcome == "completed"
+    golden, security = worker_env["eval_store"].headers
+    assert out.security.run_id == security.run_id
+    assert (golden.judge_version, security.judge_version) == ("judge-v1", "security-v1")
+    assert out.security.cost_usd == pytest.approx(0.002)
 
 
 def test_worker_over_estimate_runs_nothing(worker_env: dict[str, Any]) -> None:
@@ -401,8 +500,9 @@ def test_worker_over_estimate_runs_nothing(worker_env: dict[str, Any]) -> None:
     result, out = _score(worker_env)
     assert result.exit_code == 0, result.output
     assert out is not None and out.outcome == "over_estimate"
-    assert out.estimate_usd == pytest.approx(150.0)
-    assert out.estimate_source == "same_version"
+    assert out.estimate_usd == pytest.approx(225.0)  # 150 golden + 75 security case-runs
+    assert out.estimate_source == "golden same_version, security same_version"
+    assert out.security is None
     assert worker_env["adapter"].attempts == {}
 
 
@@ -410,8 +510,42 @@ def test_worker_fallback_estimate(worker_env: dict[str, Any]) -> None:
     result, out = _score(worker_env, "--limit", "1", "--repeats", "1")
     assert result.exit_code == 0, result.output
     assert out is not None
-    assert out.estimate_source == "config_fallback"
-    assert out.estimate_usd == pytest.approx(0.02)
+    assert out.estimate_source == "golden config_fallback, security config_fallback"
+    assert out.estimate_usd == pytest.approx(0.02 + 0.005)  # each suite's own fallback
+
+
+def test_worker_scores_only_the_uncached_suite(worker_env: dict[str, Any]) -> None:
+    golden_hash = hashlib.sha256((REPO / "evals/datasets/golden/v1.jsonl").read_bytes())
+    worker_env["gate_store"].cache_by_dataset[golden_hash.hexdigest()] = "cached-golden"
+    result, out = _score(worker_env, "--reuse-cached", "--repeats", "1")
+    assert result.exit_code == 0, result.output
+    assert out is not None and (out.outcome, out.run_id) == ("cached", "cached-golden")
+    assert out.estimate_source == "security config_fallback"
+    assert out.estimate_usd == pytest.approx(25 * 0.005)
+    (header,) = worker_env["eval_store"].headers  # only the security suite was scored
+    assert header.judge_version == "security-v1"
+    assert out.security is not None and out.security.run_id == header.run_id
+    assert {c for c, _ in worker_env["adapter"].attempts} == {f"sec-{i:03d}" for i in range(1, 26)}
+
+
+def test_worker_combined_estimate_over_budget_runs_nothing(worker_env: dict[str, Any]) -> None:
+    # Golden alone fits ($2.25 ≤ $3), golden + security doesn't ($2.25 + $1.125).
+    worker_env["gate_store"].cost_history[VERSION.version_id] = 0.015
+    result, out = _score(worker_env)
+    assert result.exit_code == 0, result.output
+    assert out is not None and out.outcome == "over_estimate"
+    assert out.estimate_usd == pytest.approx(0.015 * 225)
+    assert worker_env["adapter"].attempts == {}
+    assert worker_env["eval_store"].headers == []
+
+
+def test_worker_skips_security_when_golden_is_unusable(worker_env: dict[str, Any]) -> None:
+    worker_env["adapter"] = FakeAdapter(cost=1.6)  # golden hits the $3 cap
+    result, out = _score(worker_env, "--limit", "4", "--repeats", "1", "--concurrency", "1")
+    assert result.exit_code == 0, result.output
+    assert out is not None and out.outcome == "budget_exceeded"
+    assert out.security is None
+    assert len(worker_env["eval_store"].headers) == 1
 
 
 def test_worker_config_error_writes_nothing(worker_env: dict[str, Any]) -> None:

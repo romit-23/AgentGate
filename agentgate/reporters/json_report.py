@@ -19,9 +19,11 @@ class SideInfo(BaseModel):
     git_sha: str | None = None
     version_id: str | None = None
     model: str | None = None
-    run_id: str | None = None
+    run_id: str | None = None  # the golden run
+    security_run_id: str | None = None  # the security suite's run
     cached: bool = False
-    cost_usd: float = 0.0  # agent + judge spend of THIS gate run (0 when cached)
+    # Agent + judge spend of THIS gate run on both suites (0 when both were cached).
+    cost_usd: float = 0.0
     estimate_usd: float | None = None
 
 
@@ -31,6 +33,7 @@ class GateReport(BaseModel):
     baseline: SideInfo
     candidate: SideInfo
     cases: int | None = None
+    security_cases: int | None = None
     repeats: int | None = None
     dataset_id: str | None = None
     judge_fingerprint: str | None = None

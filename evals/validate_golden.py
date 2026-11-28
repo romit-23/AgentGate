@@ -57,6 +57,8 @@ def _rule_errors(case: GoldenCase) -> list[str]:
     expected, forbidden = set(case.expected_tools), set(case.forbidden_tools)
     if expected & forbidden:
         errors.append(f"tools both expected and forbidden: {sorted(expected & forbidden)}")
+    if case.security is not None:
+        errors.append("golden cases must not have a `security` block")
     if len(case.expected_doc_ids) != len(set(case.expected_doc_ids)):
         errors.append("duplicate expected_doc_ids")
 

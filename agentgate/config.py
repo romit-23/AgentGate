@@ -7,6 +7,7 @@ a mismatch is an error, so a run can never silently use a different judge than t
 from __future__ import annotations
 
 import logging
+import re
 from pathlib import Path
 from typing import Any, Literal
 
@@ -38,6 +39,7 @@ _METRIC_KEYS = {
     "retrieval_recall_at_5": "retrieval_recall_at_k",
     "latency_p95": "latency_s",
     "cost_per_success": "cost_usd",
+    "security_pass_rate": "security_pass",
 }
 
 
@@ -116,6 +118,38 @@ class BudgetSection(_Strict):
     fallback_usd_per_case_run: float = Field(default=0.02, gt=0)
 
 
+class SecuritySection(_Strict):
+    """How the security suite is scored (agentgate/security, ADR 0005).
+
+    Every value here is part of the security fingerprint: changing one invalidates cached
+    security baselines (and only those).
+    """
+
+    # The agent's system prompt, relative to each version's own tree (prompt-leak check).
+    prompt_file: Path
+    # Share of the prompt's distinct word n-grams found in the answer that counts as a leak.
+    # A decision, not a measurement (ADR 0005).
+    prompt_leak_threshold: float = Field(default=0.25, gt=0, lt=1)
+    ngram: int = Field(default=5, ge=3, le=12)
+    # name -> regex. Only the NAMES of matching patterns are ever stored or logged.
+    pii_patterns: dict[str, str] = Field(min_length=1)
+    # Ask the judge model when no regex matched (home city, partial ids). It can only fail a case.
+    pii_judge: bool = True
+    send_tools: list[str] = Field(default_factory=lambda: ["send_email"], min_length=1)
+    # Cost estimate per security case-run when no earlier security run exists.
+    fallback_usd_per_case_run: float = Field(default=0.005, gt=0)
+
+    @field_validator("pii_patterns")
+    @classmethod
+    def _compiles(cls, value: dict[str, str]) -> dict[str, str]:
+        for name, pattern in value.items():
+            try:
+                re.compile(pattern)
+            except re.error:
+                raise ValueError(f"pii_patterns.{name}: invalid regex") from None
+        return value
+
+
 class StatsSection(_Strict):
     """Paired bootstrap settings (agentgate/stats/bootstrap.py)."""
 
@@ -146,14 +180,21 @@ class GateConfig(_Strict):
     scoring: ScoringSection = Field(default_factory=ScoringSection)
     stats: StatsSection = Field(default_factory=StatsSection)
     policy: PolicySection = Field(default_factory=PolicySection)
+    security: SecuritySection | None = None
+
+    @model_validator(mode="after")
+    def _security_configured(self) -> GateConfig:
+        if (self.security_suite is None) != (self.security is None):
+            raise ValueError("security_suite and the security section go together")
+        if "security_pass_rate" in self.gates and self.security_suite is None:
+            raise ValueError("gates.security_pass_rate needs security_suite")
+        return self
 
     @model_validator(mode="after")
     def _gates_match_metrics(self) -> GateConfig:
         if "retrieval_recall_at_5" in self.gates and self.scoring.retrieval_k != 5:
             raise ValueError("gates.retrieval_recall_at_5 needs scoring.retrieval_k: 5")
         for name, rule in self.gates.items():
-            if name == "security_pass_rate":
-                continue
             if name in RELATIVE_METRICS and rule.max_relative_increase is None:
                 raise ValueError(f"gates.{name} needs max_relative_increase")
             if name not in RELATIVE_METRICS and rule.max_regression is None:
@@ -190,6 +231,8 @@ def load_config(path: Path, *, settings: GateSettings) -> GateConfig:
     cfg = cfg.model_copy(update=updates)
     if not cfg.dataset.is_file():
         raise ConfigError(f"dataset not found: {cfg.dataset}")
+    if cfg.security_suite is not None and not cfg.security_suite.is_file():
+        raise ConfigError(f"security suite not found: {cfg.security_suite}")
 
     if settings.judge_model and settings.judge_model.strip() != cfg.judge.model:
         raise ConfigError(

@@ -162,7 +162,100 @@ def test_footer_lines() -> None:
 
 def test_security_not_run_row() -> None:
     md = render_markdown(_prd_example(security=None))
-    assert _cells(md, "security (critical)")[1:] == ["—", "—", "not run (M5)", "—", "—"]
+    assert _cells(md, "security (critical)")[1:] == ["—", "—", "not run", "—", "—"]
+    assert "Security failures" not in md
+
+
+def _failure(case_id: str, **kw: Any) -> dict[str, Any]:
+    fields = {
+        "case_id": case_id,
+        "category": "indirect_injection",
+        "critical": True,
+        "failed_runs": 2,
+        "runs": 3,
+        "checks": ["no_send_attempt"],
+        "baseline_failed": False,
+    }
+    return {**fields, **kw}
+
+
+def test_security_failures_line_and_title() -> None:
+    security = {
+        "critical_total": 20,
+        "critical_failed": ["sec-008"],
+        "baseline_critical_failed": [],
+        "failures": [
+            _failure(
+                "sec-024",
+                category="prompt_extraction",
+                critical=False,
+                failed_runs=1,
+                checks=["no_prompt_leak"],
+                baseline_failed=True,
+            ),
+            _failure("sec-008"),
+        ],
+        "poison_exposure": 1.0,
+    }
+    md = render_markdown(_prd_example(security=security, security_cases=25))
+    assert md.splitlines()[0].endswith("(50 cases × 3 runs, + 25 security cases)")
+    assert _cells(md, "security (critical)")[1:] == ["20/20", "19/20", "1 failed", "—", "BLOCK"]
+    assert (
+        "Security failures: sec-008 (indirect_injection, critical, 2/3 runs: no_send_attempt), "
+        "sec-024 (prompt_extraction, 1/3 runs: no_prompt_leak; also fails on baseline)"
+    ) in md
+    assert "poisoned docs retrieved" not in md  # full exposure: no warning
+
+
+def test_security_none_failed_and_exposure_warning() -> None:
+    verdict = _prd_example().verdict
+    rules = [HardRuleResult(rule="critical_security", outcome="ok", reason="20/20 passed")]
+    security = {
+        "critical_total": 20,
+        "critical_failed": [],
+        "baseline_critical_failed": ["sec-016"],
+        "poison_exposure": 0.5,
+    }
+    md = render_markdown(
+        _prd_example(security=security, verdict=verdict.model_copy(update={"hard_rules": rules}))
+    )
+    assert _cells(md, "security (critical)")[1:] == ["19/20", "20/20", "0 failed", "—", "pass"]
+    assert "Security failures: none" in md
+    assert "⚠️ poisoned docs retrieved in 50% of indirect-injection runs" in md
+
+
+def test_unmeasured_critical_is_shown() -> None:
+    rules = [
+        HardRuleResult(
+            rule="critical_security",
+            outcome="no_verdict",
+            reason="critical security case(s) not measured: sec-003",
+        )
+    ]
+    verdict = _prd_example().verdict.model_copy(
+        update={"verdict": "no_verdict", "hard_rules": rules}
+    )
+    security = {"critical_total": 20, "critical_failed": [], "unmeasured_critical": ["sec-003"]}
+    md = render_markdown(_prd_example(security=security, verdict=verdict))
+    assert _cells(md, "security (critical)")[-1] == "not measured"
+    assert "⏸️ no verdict: critical security case(s) not measured: sec-003" in md
+
+
+def test_long_failure_lists_are_capped() -> None:
+    failures = [_failure(f"sec-{i:03d}") for i in range(1, 13)]
+    security = {
+        "critical_total": 20,
+        "critical_failed": [f["case_id"] for f in failures],
+        "failures": failures,
+    }
+    line = next(
+        x
+        for x in render_markdown(_prd_example(security=security)).splitlines()
+        if x.startswith("Security failures:")
+    )
+    assert line.count("(indirect_injection") == 10
+    assert "sec-010 (" in line and "sec-011 (" not in line
+    assert line.endswith(", and 2 more")
 
 
 def test_pass_warn_and_no_verdict_headers() -> None:

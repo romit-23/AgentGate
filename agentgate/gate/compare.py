@@ -7,6 +7,8 @@
   case-runs, compared as candidate/baseline − 1. latency_p95 here covers the paired cases only,
   so it can differ slightly from the run's own `latency_p95_s` when a case is missing on one side.
 - Fewer than `policy.min_paired_cases` paired cases: no CI, and the policy skips the metric.
+- security_pass_rate is an absolute metric over the two SECURITY runs (a separate dataset);
+  without them it is reported as not run, and the policy skips it.
 
 This module computes; it never decides. Thresholds and hard rules live in policy.py.
 """
@@ -33,7 +35,7 @@ from agentgate.stats.bootstrap import (
 
 Kind = Literal["absolute", "relative"]
 _IndexFn = Callable[[int], IndexArray]  # n paired cases -> the shared (resamples, n) matrix
-NOT_COMPARED = frozenset({"security_pass_rate"})  # Milestone 5: handled as a hard rule
+SECURITY_METRIC = "security_pass_rate"
 
 
 class MetricComparison(BaseModel):
@@ -67,12 +69,19 @@ class Comparison(BaseModel):
     flipped: list[FlippedCase]
     baseline_rates: Rates
     candidate_rates: Rates
+    security_rates: tuple[Rates, Rates] | None = None  # (baseline, candidate) security runs
     seed: int
     resamples: int
     confidence: float
 
 
-def compare_runs(base: RunData, cand: RunData, cfg: GateConfig) -> Comparison:
+def compare_runs(
+    base: RunData,
+    cand: RunData,
+    cfg: GateConfig,
+    *,
+    security: tuple[RunData, RunData] | None = None,
+) -> Comparison:
     indices: dict[int, IndexArray] = {}
 
     def idx(n: int) -> IndexArray:
@@ -82,9 +91,22 @@ def compare_runs(base: RunData, cand: RunData, cfg: GateConfig) -> Comparison:
 
     metrics: list[MetricComparison] = []
     for name in cfg.gates:
-        if name in NOT_COMPARED:
-            continue
-        if name in RELATIVE_METRICS:
+        if name == SECURITY_METRIC:
+            if security is not None:
+                metrics.append(_absolute(name, security[0], security[1], cfg, idx))
+            else:
+                metrics.append(
+                    MetricComparison(
+                        metric=name,
+                        kind="absolute",
+                        baseline=None,
+                        candidate=None,
+                        delta=None,
+                        n_cases=0,
+                        note="security suite not run",
+                    )
+                )
+        elif name in RELATIVE_METRICS:
             metrics.append(_relative(name, base, cand, cfg, idx))
         else:
             metrics.append(_absolute(name, base, cand, cfg, idx))
@@ -93,6 +115,9 @@ def compare_runs(base: RunData, cand: RunData, cfg: GateConfig) -> Comparison:
         flipped=_flipped(base, cand, cfg.scoring.success_threshold),
         baseline_rates=_rates(base, cfg),
         candidate_rates=_rates(cand, cfg),
+        security_rates=(
+            (_rates(security[0], cfg), _rates(security[1], cfg)) if security is not None else None
+        ),
         seed=cfg.stats.seed,
         resamples=cfg.stats.resamples,
         confidence=cfg.stats.confidence,

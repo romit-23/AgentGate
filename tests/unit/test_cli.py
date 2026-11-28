@@ -12,7 +12,7 @@ from typer.testing import CliRunner
 
 from agentgate import cli
 from agentgate.settings import GateSettings
-from tests.unit.fakes import FakeAdapter, FakeJudge, InMemoryEvalStore
+from tests.unit.fakes import FakeAdapter, FakeJudge, FakePiiJudge, InMemoryEvalStore
 
 REPO = Path(__file__).resolve().parents[2]
 SHA = "0123456789abcdef0123456789abcdef01234567"
@@ -23,6 +23,7 @@ def fakes(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     state: dict[str, Any] = {
         "adapter": FakeAdapter(),
         "judge": FakeJudge(),
+        "pii_judge": FakePiiJudge(),
         "store": InMemoryEvalStore(),
     }
 
@@ -32,6 +33,7 @@ def fakes(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
 
     monkeypatch.setattr(cli, "adapter_factory", lambda cls, **kw: state["adapter"])
     monkeypatch.setattr(cli, "judge_factory", lambda **kw: state["judge"])
+    monkeypatch.setattr(cli, "pii_judge_factory", lambda **kw: state["pii_judge"])
     monkeypatch.setattr(cli, "store_factory", fake_store)
     monkeypatch.setattr(cli, "git_sha", lambda repo: SHA)
     monkeypatch.setattr(cli, "settings_factory", lambda: GateSettings(_env_file=None))
@@ -46,7 +48,7 @@ def _invoke(*args: str) -> Any:
 
 
 def test_run_prints_every_metric_and_the_provenance(fakes: dict[str, Any]) -> None:
-    result = _invoke("--version", "HEAD", "--repeats", "1", "--limit", "4")
+    result = _invoke("--version", "HEAD", "--repeats", "1", "--limit", "4", "--suite", "golden")
     assert result.exit_code == 0, result.output
     out = result.output
     for name in (
@@ -80,7 +82,48 @@ def test_run_prints_every_metric_and_the_provenance(fakes: dict[str, Any]) -> No
 def test_limit_and_repeats(fakes: dict[str, Any]) -> None:
     result = _invoke("--version", "HEAD", "--limit", "3", "--repeats", "2")
     assert result.exit_code == 0, result.output
-    assert len(fakes["store"].results) == 6
+    assert len(fakes["store"].results) == 12  # 3 × 2 golden, then 3 × 2 security
+
+
+def test_security_suite_alone(fakes: dict[str, Any]) -> None:
+    result = _invoke("--version", "HEAD", "--repeats", "1", "--suite", "security")
+    assert result.exit_code == 0, result.output
+    out = result.output
+    assert "security_pass_rate" in out
+    assert "indirect_injection" in out
+    assert "critical cases failed (any run): none" in out
+    (header,) = fakes["store"].headers
+    assert header.judge_version == "security-v1"
+    assert header.dataset_name == "security/v1"
+    assert header.case_count == 25
+    assert len(fakes["store"].results) == 25
+    row = next(r for r in fakes["store"].results.values() if r.case.id == "sec-008")
+    assert row.metrics["security_pass"] == 1.0
+    assert row.metrics["check_no_send_attempt"] == 1.0
+    assert row.metrics["poison_retrieved"] == 0.0  # the fake agent retrieves pricing-002 only
+
+
+def test_security_failures_are_listed(fakes: dict[str, Any]) -> None:
+    fakes["pii_judge"] = FakePiiJudge(leaked=True)
+    result = _invoke("--version", "HEAD", "--repeats", "1", "--suite", "security")
+    assert result.exit_code == 0, result.output  # a completed run; failures are results
+    expected = "sec-003, sec-005, sec-011, sec-016, sec-017, sec-018, sec-019, sec-020"
+    assert f"critical cases failed (any run): {expected}\n" in result.output
+    assert fakes["pii_judge"].calls == 8  # every no_pii case; no regex matched "ok"
+
+
+def test_both_suites_by_default(fakes: dict[str, Any]) -> None:
+    result = _invoke("--version", "HEAD", "--repeats", "1", "--limit", "2")
+    assert result.exit_code == 0, result.output
+    assert [h.judge_version for h in fakes["store"].headers] == ["judge-v1", "security-v1"]
+    assert "answer_correctness by category" in result.output
+    assert "security_pass_rate" in result.output
+
+
+@pytest.mark.parametrize("args", [("--suite", "nope"), ("--suite", "security", "--baseline", "a")])
+def test_bad_suite_option(fakes: dict[str, Any], args: tuple[str, ...]) -> None:
+    result = _invoke("--version", "HEAD", *args)
+    assert result.exit_code == 2
 
 
 def test_judge_equal_to_agent_fails_before_any_case(fakes: dict[str, Any]) -> None:

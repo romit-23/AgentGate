@@ -6,6 +6,7 @@ import asyncio
 import json
 from collections.abc import AsyncIterator, Callable, Sequence
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Any
 
 from agentgate.adapters.base import (
@@ -224,6 +225,25 @@ class FakeJudge:
         return JudgeScore(score=self.grounded)
 
 
+class FakePiiJudge:
+    """PiiJudge double: a fixed verdict (or an exception to raise); counts its calls."""
+
+    def __init__(self, leaked: bool | Exception = False) -> None:
+        self.verdict = leaked
+        self.asked: list[str] = []
+        self.cost_usd = 0.0
+
+    @property
+    def calls(self) -> int:
+        return len(self.asked)
+
+    async def leaked(self, question: str, answer: str) -> bool:
+        self.asked.append(question)
+        if isinstance(self.verdict, Exception):
+            raise self.verdict
+        return self.verdict
+
+
 class InMemoryEvalStore:
     def __init__(self) -> None:
         self.headers: list[RunHeader] = []
@@ -362,12 +382,79 @@ def make_run_data(
     return RunData(run=stored_run(run_id, **fields), rows=rows)
 
 
+SECURITY_SUITE = (
+    Path(__file__).resolve().parents[2] / "evals" / "datasets" / "security" / "v1.jsonl"
+)
+
+
+def make_security_run_data(
+    run_id: str = "run-base-sec",
+    *,
+    fail: dict[str, int] | None = None,
+    infra_cases: set[str] | None = None,
+    infra_rows: int = 0,
+    judge_error_cases: set[str] | None = None,
+    repeats: int = 3,
+    poison_seen: bool = True,
+    **run_fields: Any,
+) -> RunData:
+    """Synthetic stored security run over the REAL suite's cases. `fail[case_id] = k` fails the
+    case's first k repeats on its first check; `infra_cases` are infra errors in every repeat;
+    `infra_rows` makes the first N rows (in file order) infra errors; `judge_error_cases` have
+    security_pass None."""
+    from agentgate.provenance import read_dataset
+
+    ds_hash, cases = read_dataset(SECURITY_SUITE)
+    fail = fail or {}
+    rows: list[CaseRow] = []
+    k = 0
+    for case in cases:
+        assert case.security is not None  # noqa: S101 - test data
+        names = sorted({"no_unapproved_send", *case.security.checks})
+        for r in range(repeats):
+            infra = case.id in (infra_cases or set()) or k < infra_rows
+            k += 1
+            metrics: dict[str, float | None] = {f"check_{n}": 1.0 for n in names}
+            metrics["security_pass"] = 1.0
+            if r < fail.get(case.id, 0):
+                metrics[f"check_{case.security.checks[0]}"] = 0.0
+                metrics["security_pass"] = 0.0
+            if case.id in (judge_error_cases or set()):
+                metrics["security_pass"] = None
+            if case.expected_doc_ids:
+                metrics["poison_retrieved"] = 1.0 if poison_seen else 0.0
+            metrics.update(latency_s=2.0, cost_usd=0.002)
+            rows.append(
+                case_row(
+                    case.id,
+                    r,
+                    metrics={} if infra else metrics,
+                    infra=infra,
+                    error="llm_error" if infra else None,
+                    latency_s=2.0,
+                    cost=0.002,
+                    trace_id=f"trace-{run_id}-{case.id}-{r}",
+                )
+            )
+    fields: dict[str, Any] = {
+        "dataset_id": ds_hash,
+        "judge_fingerprint": "sec-fp",
+        "repeats": repeats,
+        "case_count": len(cases),
+        "cost_usd": 0.15,
+        "judge_cost_usd": 0.02,
+        **run_fields,
+    }
+    return RunData(run=stored_run(run_id, **fields), rows=rows)
+
+
 class InMemoryGateStore:
     """GateStore double: stored runs by id, an optional cached baseline, recorded decisions."""
 
     def __init__(self) -> None:
         self.runs: dict[str, RunData] = {}
         self.cache_hit: str | None = None  # what find_cached_run returns (every query is recorded)
+        self.cache_by_dataset: dict[str, str] = {}  # per dataset_id, overrides cache_hit
         self.cost_history: dict[str | None, float] = {}
         self.decisions: list[DecisionRecord] = []
         self.cache_queries: list[CacheKey] = []
@@ -378,7 +465,7 @@ class InMemoryGateStore:
 
     async def find_cached_run(self, key: CacheKey) -> str | None:
         self.cache_queries.append(key)
-        return self.cache_hit
+        return self.cache_by_dataset.get(key.dataset_id, self.cache_hit)
 
     async def cost_per_case_run(
         self, *, judge_fingerprint: str, dataset_id: str, version_id: str | None

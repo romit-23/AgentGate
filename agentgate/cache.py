@@ -42,8 +42,14 @@ async def lookup_baseline(store: GateStore, key: CacheKey) -> str | None:
 
 
 async def estimate_cost(
-    store: GateStore, cfg: GateConfig, *, key: CacheKey, case_runs: int
+    store: GateStore,
+    cfg: GateConfig,
+    *,
+    key: CacheKey,
+    case_runs: int,
+    fallback: float | None = None,
 ) -> Estimate:
+    """`fallback` overrides `budget.fallback_usd_per_case_run` (the security suite has its own)."""
     per: float | None = await store.cost_per_case_run(
         judge_fingerprint=key.judge_fingerprint,
         dataset_id=key.dataset_id,
@@ -56,7 +62,7 @@ async def estimate_cost(
         )
         source = "same_judge"
     if per is None:
-        per = cfg.budget.fallback_usd_per_case_run
+        per = fallback if fallback is not None else cfg.budget.fallback_usd_per_case_run
         source = "config_fallback"
     estimate = Estimate(per_case_run=per, total=per * case_runs, source=source)
     logger.info("gate.estimate", extra=estimate.model_dump())
