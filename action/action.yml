@@ -126,7 +126,9 @@ runs:
         echo "code=$?" >> "$GITHUB_OUTPUT"
         exit 0
 
-    - if: steps.guard.outputs.skipped != 'true'
+    # Runs even when an earlier step failed (install, migrations, ingest): the PR then gets a
+    # "the gate failed to run" comment and a failing AgentGate check instead of silence.
+    - if: ${{ !cancelled() && steps.guard.outputs.skipped != 'true' }}
       shell: bash
       env:
         GITHUB_TOKEN: ${{ inputs.github-token }}
