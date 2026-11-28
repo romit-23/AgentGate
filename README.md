@@ -105,8 +105,7 @@ Copy this to `.github/workflows/agentgate.yml`:
 ```yaml
 name: AgentGate
 on:
-  pull_request:
-    paths: ["agents/**"]          # your agent's code and prompts
+  pull_request:                   # every PR; the action skips (green, $0) if the agent didn't change
 permissions:
   contents: read
   pull-requests: write            # the PR comment
@@ -132,6 +131,7 @@ jobs:
     steps:
       - uses: romit-23/AgentGate/action@main
         with:
+          paths: agents/           # your agent's code and prompts (space-separated pathspecs)
           config: agentgate.yaml   # optional; also: repeats, fail-on-warn, install-command, setup-command
 ```
 
@@ -149,7 +149,8 @@ In this repository the workflow uses the local copy (`uses: ./action`) after che
 - **The gate runs from the PR's base.** Its config, datasets, thresholds, scorers and even the action come from the base commit, so a PR can't loosen the gate that judges it. Changes to the gate take effect once they're merged. One exception: GitHub runs the *workflow file* from the PR itself, so protect `.github/` with CODEOWNERS and required reviews.
 - **Forked PRs are skipped** (job summary + notice, no comment): GitHub gives them no secrets and a read-only token. Using `pull_request_target` instead would run untrusted code with your secrets.
 - **The candidate's code runs in CI with your LLM key.** Only PRs from branches in your repository are gated.
-- **Cost:** about $2.10 per push that touches `agents/**` with a persistent database, about $4.40 without one. Each version is capped by `budget.max_usd_per_gate_run`.
+- **Don't add a `paths:` filter to the workflow.** Once a fix commit reverts the agent change, that filter stops the workflow from running, and the PR's new head never gets an AgentGate check. The action's `paths` input does the filtering instead.
+- **Cost:** about $2 per push that changes the agent with a persistent database, about $4 without one, and $0 for every other PR. Each version is capped by `budget.max_usd_per_gate_run`.
 - **Outside this repository:** AgentGate isn't on PyPI yet. Add it to your project with `uv add git+https://github.com/romit-23/AgentGate` so `install-command` (default `uv sync --frozen`) installs it. Set `setup-command` to whatever prepares your agent's data; the default migrates and ingests this repo's reference KB.
 - **Dependencies come from the base.** A PR that adds a package to the agent gets no verdict until the dependency is on the base branch.
 - Make **AgentGate** a required check under Settings → Branches to enforce the gate. A neutral (no verdict) check doesn't block merging.

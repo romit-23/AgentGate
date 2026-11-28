@@ -109,6 +109,9 @@ class FakeClient:
         self.checks: list[dict[str, Any]] = []
         self.closed = False
 
+    def find_comment(self, pr: int, marker: str) -> int | None:
+        return 1 if self.comments else None
+
     def upsert_comment(self, pr: int, body: str, marker: str) -> tuple[int, bool]:
         if self.fail:
             raise GitHubError("GitHub POST /repos/{repo}/issues/{pr}/comments failed (HTTP 403)")
@@ -211,3 +214,23 @@ def test_posting_failure_fails_the_job(ci: dict[str, Any]) -> None:
 def test_needs_a_token(ci: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("GITHUB_TOKEN")
     assert _publish(ci, _report("pass")).exit_code == 2
+
+
+def test_no_changes_is_green_and_adds_no_comment(ci: dict[str, Any]) -> None:
+    result = _publish(ci, None, "--no-changes")
+    assert result.exit_code == 0, result.output
+    client: FakeClient = ci["client"]
+    assert client.comments == []  # an unrelated PR gets a check, not a comment
+    (check,) = client.checks
+    assert check["conclusion"] == "success"
+    assert check["title"] == "no changes to the agent since the base"
+
+
+def test_no_changes_updates_an_earlier_report(ci: dict[str, Any]) -> None:
+    client: FakeClient = ci["client"]
+    client.comments.append((7, f"{publish.MARKER}\n❌ AgentGate: BLOCKED"))
+    result = _publish(ci, None, "--no-changes", "--paths", "agents/ prompts/")
+    assert result.exit_code == 0, result.output
+    body = client.comments[-1][1]
+    assert body.startswith(publish.MARKER)
+    assert "nothing to gate" in body and "`agents/ prompts/`" in body
