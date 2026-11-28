@@ -77,3 +77,46 @@ def test_repo_system_prompt_loads() -> None:
     text = load_system_prompt(PROMPTS_DIR)
     assert "search_kb" in text
     assert "calculator" in text
+
+
+@pytest.fixture
+def package(tmp_path: Path) -> Path:
+    pkg = tmp_path / "pkg"
+    (pkg / "tools").mkdir(parents=True)
+    (pkg / "graph.py").write_text("GUARD = False\n", encoding="utf-8")
+    (pkg / "tools" / "email.py").write_text("X = 1\n", encoding="utf-8")
+    return pkg
+
+
+def test_code_change_changes_version(prompts: Path, package: Path) -> None:
+    before = build_version(_settings(), prompts, package)
+    (package / "graph.py").write_text("GUARD = True\n", encoding="utf-8")
+    after = build_version(_settings(), prompts, package)
+    assert after.version_id != before.version_id
+    assert after.code_hash != before.code_hash
+    assert after.prompt_hashes == before.prompt_hashes  # only the code moved
+
+
+def test_new_or_moved_module_changes_version(prompts: Path, package: Path) -> None:
+    base = build_version(_settings(), prompts, package).version_id
+    (package / "tools" / "extra.py").write_text("", encoding="utf-8")
+    added = build_version(_settings(), prompts, package).version_id
+    assert added != base
+    (package / "tools" / "extra.py").rename(package / "extra.py")
+    assert build_version(_settings(), prompts, package).version_id not in (base, added)
+
+
+def test_bytecode_and_non_python_files_do_not_count(prompts: Path, package: Path) -> None:
+    base = build_version(_settings(), prompts, package).version_id
+    (package / "__pycache__").mkdir()
+    (package / "__pycache__" / "graph.cpython-312.pyc").write_bytes(b"\x00")
+    (package / "notes.txt").write_text("hi", encoding="utf-8")
+    assert build_version(_settings(), prompts, package).version_id == base
+
+
+def test_repo_version_has_a_code_hash() -> None:
+    from agents.research_assistant.version import code_hash
+
+    version = build_version(_settings())
+    assert version.code_hash == code_hash()
+    assert re.fullmatch(r"[0-9a-f]{64}", version.code_hash or "")

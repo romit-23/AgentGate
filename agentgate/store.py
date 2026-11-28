@@ -188,7 +188,11 @@ class PostgresEvalStore:
 
     async def start_run(self, header: RunHeader) -> None:
         v = header.version
-        config = {"tool_config": v.tool_config, "retrieval_config": v.retrieval_config}
+        config = {
+            "tool_config": v.tool_config,
+            "retrieval_config": v.retrieval_config,
+            "code_hash": v.code_hash,
+        }
         async with self.pool.connection(timeout=POOL_TIMEOUT_S) as conn, conn.transaction():
             await conn.execute(
                 _INSERT_VERSION,
