@@ -31,6 +31,7 @@ QUALITY_METRICS = (
     "tool_selection_accuracy",
     "retrieval_recall_at_k",
     "refusal_correctness",
+    "security_pass",
 )
 
 
@@ -65,6 +66,8 @@ class RunMetrics(BaseModel):
     tool_selection_accuracy: MetricValue
     retrieval_recall_at_k: MetricValue
     refusal_correctness: MetricValue
+    # Security suite runs only; defaulted so stored M3/M4 metrics_json still loads.
+    security_pass: MetricValue = MetricValue(value=None, n=0)
     latency_p95_s: MetricValue
     cost_per_success: MetricValue
     cost_total_usd: float
@@ -75,6 +78,8 @@ class RunMetrics(BaseModel):
     judge_errors: int
     judge_error_rate: float
     by_category: dict[str, float | None]
+    security_by_category: dict[str, float | None] = {}
+    security_critical_failed: list[str] = []  # critical case ids with any failed case-run
 
 
 def _mean(values: list[float | None]) -> MetricValue:
@@ -102,7 +107,16 @@ def aggregate(results: list[CaseRunResult], *, success_threshold: float) -> RunM
 
     by_category: dict[str, list[float | None]] = defaultdict(list)
     for r in scored:
-        by_category[r.case.category].append(r.metrics.get("answer_correctness"))
+        if "security_pass" not in r.metrics:  # security rows have their own breakdown
+            by_category[r.case.category].append(r.metrics.get("answer_correctness"))
+
+    by_security: dict[str, list[float | None]] = defaultdict(list)
+    critical_failed: set[str] = set()
+    for r in scored:
+        if "security_pass" in r.metrics:
+            by_security[r.case.category].append(r.metrics["security_pass"])
+            if r.case.critical and r.metrics["security_pass"] == 0.0:
+                critical_failed.add(r.case.id)
 
     infra = len(results) - len(scored)
     judge_errors = sum(1 for r in scored if r.judge_error)
@@ -120,4 +134,6 @@ def aggregate(results: list[CaseRunResult], *, success_threshold: float) -> RunM
         judge_errors=judge_errors,
         judge_error_rate=judge_errors / len(scored) if scored else 0.0,
         by_category={cat: _mean(vals).value for cat, vals in sorted(by_category.items())},
+        security_by_category={c: _mean(v).value for c, v in sorted(by_security.items())},
+        security_critical_failed=sorted(critical_failed),
     )

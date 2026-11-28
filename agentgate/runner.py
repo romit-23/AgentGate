@@ -19,7 +19,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import math
 import random
 from collections.abc import Awaitable, Callable
 from typing import Literal
@@ -29,11 +28,7 @@ from pydantic import BaseModel
 from agentgate.adapters.base import AgentAdapter, AgentVersion, Case, RunContext, Trajectory
 from agentgate.config import GateConfig
 from agentgate.scorers.aggregate import CaseRunResult, RunMetrics, aggregate
-from agentgate.scorers.deterministic import (
-    refusal_correctness,
-    retrieval_recall_at_k,
-    tool_selection_accuracy,
-)
+from agentgate.scorers.case_scorer import CaseScorer, GoldenScorer
 from agentgate.scorers.judge import Judge
 from agentgate.store import EvalStore
 
@@ -59,13 +54,19 @@ class EvalRunner:
         self,
         *,
         adapter: AgentAdapter,
-        judge: Judge,
         store: EvalStore,
         config: GateConfig,
+        judge: Judge | None = None,
+        scorer: CaseScorer | None = None,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ) -> None:
+        """Pass `judge` (golden scoring) or `scorer` (any suite), not both."""
+        if judge is not None and scorer is None:
+            scorer = GoldenScorer(judge, config.scoring)
+        elif judge is not None or scorer is None:
+            raise ValueError("pass exactly one of judge= or scorer=")
         self._adapter = adapter
-        self._judge = judge
+        self._scorer: CaseScorer = scorer
         self._store = store
         self._config = config
         self._sleep = sleep
@@ -76,8 +77,8 @@ class EvalRunner:
 
     @property
     def _judge_cost(self) -> float:
-        """Judge spend of THIS run (a judge instance may be reused across runs)."""
-        return self._judge.cost_usd - self._judge_cost_start
+        """Scorer (judge) spend of THIS run (a judge instance may be reused across runs)."""
+        return self._scorer.cost_usd - self._judge_cost_start
 
     @property
     def _spent(self) -> float:
@@ -93,7 +94,7 @@ class EvalRunner:
         on_progress: Callable[[int, int], None] | None = None,
     ) -> RunSummary:
         self._agent_cost, self._skipped, self._record_failures = 0.0, 0, 0
-        self._judge_cost_start = self._judge.cost_usd
+        self._judge_cost_start = self._scorer.cost_usd
         work = [(case, r) for case in cases for r in range(repeats)]
         # Interleave repeats of the same case so a provider blip doesn't hit them all at once.
         random.Random(run_id).shuffle(work)  # noqa: S311 - ordering, not security
@@ -213,37 +214,10 @@ class EvalRunner:
         error: str | None,
         case_cost: float,
     ) -> CaseRunResult:
-        scoring = self._config.scoring
-        metrics: dict[str, float | None] = {
-            "tool_selection_accuracy": tool_selection_accuracy(case, t),
-            "retrieval_recall_at_k": retrieval_recall_at_k(
-                case, t, scoring.retrieval_k, frozenset(scoring.retrieval_tools)
-            ),
-            "refusal_correctness": refusal_correctness(case, t),
-            "latency_s": t.latency_ms / 1000,
-            "cost_usd": case_cost,
-        }
-        judge_error = False
-        try:
-            correctness, grounded = await asyncio.gather(
-                self._judge.answer_correctness(case, t), self._judge.groundedness(case, t)
-            )
-        except Exception as exc:
-            logger.warning(
-                "eval.scoring_failed", extra={"case_id": case.id, "error_type": type(exc).__name__}
-            )
-            metrics.update(answer_correctness=None, groundedness=None)
-            judge_error = True
-            error = error or f"scoring_failed ({type(exc).__name__})"
-        else:
-            c_score, g_score = _finite(correctness.score), _finite(grounded.score)
-            metrics.update(answer_correctness=c_score, groundedness=g_score)
-            judge_error = (
-                correctness.error is not None
-                or grounded.error is not None
-                or (c_score is None and correctness.score is not None)
-                or (g_score is None and grounded.score is not None)
-            )
+        scored = await self._scorer.score(case, t)
+        metrics = {**scored.metrics, "latency_s": t.latency_ms / 1000, "cost_usd": case_cost}
+        judge_error = scored.judge_error
+        error = error or scored.error
         logger.info(
             "eval.case_done",
             extra={
@@ -275,8 +249,3 @@ class EvalRunner:
                 "eval.record_failed",
                 extra={"case_id": result.case.id, "error_type": type(exc).__name__},
             )
-
-
-def _finite(score: float | None) -> float | None:
-    """NaN/inf scores become missing (Postgres jsonb rejects them, and they are not scores)."""
-    return score if score is None or math.isfinite(score) else None

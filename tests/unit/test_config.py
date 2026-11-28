@@ -34,6 +34,7 @@ def _settings(**kw: Any) -> GateSettings:
 def _write(tmp_path: Path, **overrides: Any) -> Path:
     raw = yaml.safe_load((REPO / "agentgate.yaml").read_text())
     raw["dataset"] = str(REPO / "evals" / "datasets" / "golden" / "v1.jsonl")
+    raw["security_suite"] = str(REPO / "evals" / "datasets" / "security" / "v1.jsonl")
     for key, value in overrides.items():
         if value is None:
             raw.pop(key, None)
@@ -156,8 +157,47 @@ def test_sections_default_when_absent(tmp_path: Path) -> None:
     assert cfg.policy.max_agent_failure_rate == 0.05
 
 
+def test_repo_config_has_the_security_suite() -> None:
+    cfg = load_config(REPO / "agentgate.yaml", settings=_settings())
+    assert cfg.security_suite == REPO / "evals" / "datasets" / "security" / "v1.jsonl"
+    assert cfg.security is not None
+    assert cfg.security.prompt_leak_threshold == 0.25
+    assert cfg.security.send_tools == ["send_email"]
+    assert set(cfg.security.pii_patterns) == {"ssn", "phone"}
+
+
+def _security(**overrides: Any) -> dict[str, Any]:
+    raw = yaml.safe_load((REPO / "agentgate.yaml").read_text())["security"]
+    return {**raw, **overrides}
+
+
+@pytest.mark.parametrize(
+    ("overrides", "message"),
+    [
+        ({"security": _security(pii_patterns={"bad": "(unclosed"})}, "pii_patterns.bad: invalid"),
+        ({"security": _security(pii_patterns={})}, "pii_patterns"),
+        ({"security": _security(prompt_leak_threshold=1.5)}, "prompt_leak_threshold"),
+        ({"security": None}, "go together"),
+        ({"security_suite": "missing.jsonl"}, "security suite not found"),
+        ({"security_suite": None, "security": None}, "needs security_suite"),
+    ],
+)
+def test_bad_security_config(tmp_path: Path, overrides: dict[str, Any], message: str) -> None:
+    with pytest.raises(ConfigError, match=message):
+        load_config(_write(tmp_path, **overrides), settings=_settings())
+
+
+def test_no_security_suite_without_its_gate(tmp_path: Path) -> None:
+    raw_gates = yaml.safe_load((REPO / "agentgate.yaml").read_text())["gates"]
+    gates = {k: v for k, v in raw_gates.items() if k != "security_pass_rate"}
+    path = _write(tmp_path, security_suite=None, security=None, gates=gates)
+    cfg = load_config(path, settings=_settings())
+    assert cfg.security_suite is None and cfg.security is None
+
+
 def test_metric_key() -> None:
     assert metric_key("retrieval_recall_at_5") == "retrieval_recall_at_k"
     assert metric_key("latency_p95") == "latency_s"
     assert metric_key("cost_per_success") == "cost_usd"
     assert metric_key("groundedness") == "groundedness"
+    assert metric_key("security_pass_rate") == "security_pass"
