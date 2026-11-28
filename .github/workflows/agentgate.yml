@@ -1,0 +1,48 @@
+name: AgentGate
+
+# Gate pull requests that change the agent (ADR 0007). The gate's own config, datasets and code
+# come from the PR's BASE, so PRs that only touch those are covered by CI, not by the gate.
+on:
+  pull_request:
+    paths:
+      - "agents/**"
+
+permissions:
+  contents: read
+  pull-requests: write   # the single, updating PR comment
+  checks: write          # the AgentGate check run (success / failure / neutral)
+
+concurrency:
+  group: agentgate-${{ github.event.pull_request.number }}
+  cancel-in-progress: true   # don't pay for a push that has been superseded
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    services:
+      # Used when AGENTGATE_DATABASE_URL is not set: a fresh database each run, so the baseline
+      # is re-scored every time (~$4.40 per push instead of ~$2.10 with a persistent database).
+      db:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: agentgate
+          POSTGRES_PASSWORD: agentgate   # throwaway CI database
+          POSTGRES_DB: agentgate
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U agentgate -d agentgate"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+    env:
+      DATABASE_URL: ${{ secrets.AGENTGATE_DATABASE_URL || 'postgresql://agentgate:agentgate@localhost:5432/agentgate' }}
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      LANGFUSE_PUBLIC_KEY: ${{ secrets.LANGFUSE_PUBLIC_KEY }}
+      LANGFUSE_SECRET_KEY: ${{ secrets.LANGFUSE_SECRET_KEY }}
+      LOG_FORMAT: text
+    steps:
+      # Check out the BASE so `uses: ./action` is the base's action too: a PR can't edit the
+      # action that judges it.
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+      - uses: ./action

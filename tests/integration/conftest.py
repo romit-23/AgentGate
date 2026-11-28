@@ -1,10 +1,12 @@
 """Integration fixtures. Needs the compose Postgres (`make up`).
 
-Tests run against a separate `<db>_test` database so they never wipe the dev KB.
+Tests run against a separate `<db>_test` database so they never wipe the dev KB. Locally an
+unreachable Postgres skips them; in CI (`CI=true`) it fails, so a broken service can't pass.
 """
 
 from __future__ import annotations
 
+import os
 from collections.abc import AsyncIterator
 from pathlib import Path
 
@@ -45,7 +47,10 @@ def test_settings() -> Settings:
             if not exists:
                 admin.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(test_db)))
     except psycopg.OperationalError as exc:
-        pytest.skip(f"Postgres not reachable ({exc.__class__.__name__}); run `make up` first")
+        message = f"Postgres not reachable ({exc.__class__.__name__})"
+        if os.environ.get("CI") == "true":
+            pytest.fail(message)
+        pytest.skip(f"{message}; run `make up` first")
     return base.model_copy(
         update={
             "database_url": SecretStr(test_url),

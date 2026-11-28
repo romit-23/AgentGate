@@ -1,0 +1,140 @@
+name: AgentGate
+description: >-
+  Release gate for LLM agents: scores the PR's agent against its base on a golden dataset and a
+  security suite, posts ONE updating PR comment and an AgentGate check (block / warn / pass /
+  neutral).
+author: romit-23
+branding:
+  icon: shield
+  color: blue
+
+inputs:
+  config:
+    description: Path to agentgate.yaml (read from the PR's BASE, so a PR can't loosen its own gate).
+    default: agentgate.yaml
+  repeats:
+    description: Override the repeats in agentgate.yaml (empty = use the config).
+    default: ""
+  fail-on-warn:
+    description: Fail the check when the verdict is WARN (a regression that isn't significant).
+    default: "false"
+  install-command:
+    description: Installs agentgate AND your agent's dependencies in the base checkout.
+    default: uv sync --frozen
+  setup-command:
+    description: Prepares the database (migrations, knowledge base). Empty to skip.
+    default: uv run python -m agents.research_assistant.db && uv run python -m agents.research_assistant.kb.ingest
+  python-version:
+    description: Python version for uv.
+    default: "3.12"
+  github-token:
+    description: Token for the PR comment and the check run (needs pull-requests and checks write).
+    default: ${{ github.token }}
+
+outputs:
+  skipped:
+    description: "'true' when the gate was skipped (forked PR or no LLM key)."
+    value: ${{ steps.guard.outputs.skipped }}
+  gate-exit-code:
+    description: agentgate's exit code (0 pass/warn, 1 block, 2 no verdict or config error).
+    value: ${{ steps.gate.outputs.code }}
+
+runs:
+  using: composite
+  steps:
+    # Every ${{ }} value reaches the shell through env, never inline: branch names and titles
+    # are attacker-controlled text.
+    - id: guard
+      shell: bash
+      env:
+        HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        THIS_REPO: ${{ github.repository }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
+      run: |
+        reason=""
+        if [ -z "$PR_NUMBER" ]; then
+          reason="Not a pull_request event: nothing to compare."
+        elif [ -n "$HEAD_REPO" ] && [ "$HEAD_REPO" != "$THIS_REPO" ]; then
+          reason="This pull request comes from a fork ($HEAD_REPO)."
+        elif [ -z "${OPENAI_API_KEY}${GEMINI_API_KEY}${ANTHROPIC_API_KEY}" ]; then
+          reason="No LLM API key is set (add OPENAI_API_KEY under Settings → Secrets → Actions)."
+        fi
+        if [ -n "$reason" ]; then
+          echo "::notice title=AgentGate skipped::$reason"
+          {
+            echo "## ⏸️ AgentGate skipped"
+            echo
+            echo "$reason"
+            echo
+            echo "Forked pull requests don't receive repository secrets, so the gate can't call the model provider, and their read-only token can't comment either. A maintainer can run the gate from a branch in this repository."
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "skipped=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "skipped=false" >> "$GITHUB_OUTPUT"
+        fi
+
+    # The gate runs from the BASE: its config, datasets, scorers and thresholds can't be changed
+    # by the pull request it judges (ADR 0007). The candidate becomes a worktree of the head SHA.
+    - if: steps.guard.outputs.skipped != 'true'
+      uses: actions/checkout@v4
+      with:
+        ref: ${{ github.event.pull_request.base.sha }}
+        fetch-depth: 0
+
+    - if: steps.guard.outputs.skipped != 'true'
+      shell: bash
+      env:
+        HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      run: |
+        git fetch --no-tags origin "$HEAD_SHA"
+        # The candidate's agent code runs next: don't leave the checkout token in .git/config.
+        git config --local --unset-all http.https://github.com/.extraheader || true
+
+    - if: steps.guard.outputs.skipped != 'true'
+      uses: astral-sh/setup-uv@v6
+      with:
+        python-version: ${{ inputs.python-version }}
+
+    - if: steps.guard.outputs.skipped != 'true'
+      shell: bash
+      env:
+        INSTALL: ${{ inputs.install-command }}
+      run: bash -c "$INSTALL"
+
+    - if: steps.guard.outputs.skipped != 'true' && inputs.setup-command != ''
+      shell: bash
+      env:
+        SETUP: ${{ inputs.setup-command }}
+      run: bash -c "$SETUP"
+
+    - id: gate
+      if: steps.guard.outputs.skipped != 'true'
+      shell: bash
+      env:
+        BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
+        CONFIG: ${{ inputs.config }}
+        REPEATS: ${{ inputs.repeats }}
+      run: |
+        set +e
+        args=(--baseline "$BASE_SHA" --candidate "$HEAD_SHA" --config "$CONFIG"
+              --pr-number "$PR_NUMBER"
+              --report-md "$RUNNER_TEMP/agentgate.md" --report-json "$RUNNER_TEMP/agentgate.json")
+        if [ -n "$REPEATS" ]; then args+=(--repeats "$REPEATS"); fi
+        uv run agentgate run "${args[@]}"
+        echo "code=$?" >> "$GITHUB_OUTPUT"
+        exit 0
+
+    - if: steps.guard.outputs.skipped != 'true'
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ inputs.github-token }}
+        HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
+        FAIL_ON_WARN: ${{ inputs.fail-on-warn }}
+      run: |
+        args=(--report-json "$RUNNER_TEMP/agentgate.json" --report-md "$RUNNER_TEMP/agentgate.md"
+              --pr "$PR_NUMBER" --head-sha "$HEAD_SHA")
+        if [ "$FAIL_ON_WARN" = "true" ]; then args+=(--fail-on-warn); fi
+        uv run agentgate ci-publish "${args[@]}"
