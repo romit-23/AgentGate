@@ -98,6 +98,15 @@ def crashed_body(*, run_url: str | None, head_sha: str, detail: str) -> str:
     return comment_body(text, run_url=run_url, head_sha=head_sha)
 
 
+def no_changes_body(*, run_url: str | None, head_sha: str, paths: str) -> str:
+    text = (
+        "✅ AgentGate: nothing to gate\n\n"
+        f"This pull request no longer changes the agent (`{paths}`) compared with its base, "
+        "so there is nothing to score. Any earlier report on this pull request no longer applies."
+    )
+    return comment_body(text, run_url=run_url, head_sha=head_sha)
+
+
 def skipped_summary(reason: str) -> str:
     return (
         "⏸️ AgentGate skipped\n\n"

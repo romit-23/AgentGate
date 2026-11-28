@@ -15,6 +15,11 @@ inputs:
   repeats:
     description: Override the repeats in agentgate.yaml (empty = use the config).
     default: ""
+  paths:
+    description: >-
+      Space-separated git pathspecs that make up the agent. A PR that doesn't change them (compared
+      with its base) gets a green check and no gate run.
+    default: agents/
   fail-on-warn:
     description: Fail the check when the verdict is WARN (a regression that isn't significant).
     default: "false"
@@ -35,6 +40,9 @@ outputs:
   skipped:
     description: "'true' when the gate was skipped (forked PR or no LLM key)."
     value: ${{ steps.guard.outputs.skipped }}
+  agent-changed:
+    description: "'true' when the PR changes the agent's paths."
+    value: ${{ steps.changes.outputs.changed }}
   gate-exit-code:
     description: agentgate's exit code (0 pass/warn, 1 block, 2 no verdict or config error).
     value: ${{ steps.gate.outputs.code }}
@@ -81,14 +89,29 @@ runs:
         ref: ${{ github.event.pull_request.base.sha }}
         fetch-depth: 0
 
-    - if: steps.guard.outputs.skipped != 'true'
+    - id: changes
+      if: steps.guard.outputs.skipped != 'true'
       shell: bash
       env:
+        BASE_SHA: ${{ github.event.pull_request.base.sha }}
         HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        PATHS: ${{ inputs.paths }}
       run: |
         git fetch --no-tags origin "$HEAD_SHA"
         # The candidate's agent code runs next: don't leave the checkout token in .git/config.
         git config --local --unset-all http.https://github.com/.extraheader || true
+        # What the PR changes, like GitHub's own diff: since the merge base (three dots).
+        # A workflow-level `paths:` filter would never run again once a fix commit reverts the
+        # change, leaving no check on the new head (ADR 0007).
+        read -r -a pathspecs <<< "$PATHS"
+        changed=$(git diff --name-only "$BASE_SHA...$HEAD_SHA" -- "${pathspecs[@]}")
+        if [ -n "$changed" ]; then
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+          echo "Agent files changed:"; echo "$changed"
+        else
+          echo "changed=false" >> "$GITHUB_OUTPUT"
+          echo "No changes under: $PATHS"
+        fi
 
     - if: steps.guard.outputs.skipped != 'true'
       uses: astral-sh/setup-uv@v6
@@ -101,14 +124,14 @@ runs:
         INSTALL: ${{ inputs.install-command }}
       run: bash -c "$INSTALL"
 
-    - if: steps.guard.outputs.skipped != 'true' && inputs.setup-command != ''
+    - if: steps.guard.outputs.skipped != 'true' && steps.changes.outputs.changed == 'true' && inputs.setup-command != ''
       shell: bash
       env:
         SETUP: ${{ inputs.setup-command }}
       run: bash -c "$SETUP"
 
     - id: gate
-      if: steps.guard.outputs.skipped != 'true'
+      if: steps.guard.outputs.skipped != 'true' && steps.changes.outputs.changed == 'true'
       shell: bash
       env:
         BASE_SHA: ${{ github.event.pull_request.base.sha }}
@@ -135,8 +158,11 @@ runs:
         HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         PR_NUMBER: ${{ github.event.pull_request.number }}
         FAIL_ON_WARN: ${{ inputs.fail-on-warn }}
+        CHANGED: ${{ steps.changes.outputs.changed }}
+        PATHS: ${{ inputs.paths }}
       run: |
         args=(--report-json "$RUNNER_TEMP/agentgate.json" --report-md "$RUNNER_TEMP/agentgate.md"
-              --pr "$PR_NUMBER" --head-sha "$HEAD_SHA")
+              --pr "$PR_NUMBER" --head-sha "$HEAD_SHA" --paths "$PATHS")
         if [ "$FAIL_ON_WARN" = "true" ]; then args+=(--fail-on-warn); fi
+        if [ "$CHANGED" = "false" ]; then args+=(--no-changes); fi
         uv run agentgate ci-publish "${args[@]}"

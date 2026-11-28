@@ -77,7 +77,8 @@ def test_gate_workflow_permissions_and_trigger() -> None:
         (REPO / ".github/workflows/agentgate.yml").read_text(encoding="utf-8")
     )
     trigger: dict[str, Any] = raw[True]  # PyYAML reads the `on` key as the boolean True
-    assert trigger["pull_request"]["paths"] == ["agents/**"]
+    # No workflow-level paths filter: the action decides (a reverted change must still get a check).
+    assert not (trigger["pull_request"] or {}).get("paths")
     assert "pull_request_target" not in trigger  # would hand secrets to fork code
     assert wf["permissions"] == {
         "contents": "read",
@@ -100,3 +101,14 @@ def test_the_verdict_is_published_even_when_setup_failed() -> None:
     publish = _steps("action/action.yml")[-1]
     assert "ci-publish" in publish["run"]
     assert publish["if"].startswith("${{ !cancelled()")
+
+
+def test_only_agent_changes_are_gated() -> None:
+    steps = _steps("action/action.yml")
+    assert _load("action/action.yml")["inputs"]["paths"]["default"] == "agents/"
+    changes = next(s for s in steps if s.get("id") == "changes")
+    assert '"$BASE_SHA...$HEAD_SHA"' in changes["run"]  # the PR's diff, from the merge base
+    gate = next(s for s in steps if s.get("id") == "gate")
+    assert "steps.changes.outputs.changed == 'true'" in gate["if"]
+    publish = steps[-1]
+    assert "--no-changes" in publish["run"]
