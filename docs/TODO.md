@@ -62,3 +62,12 @@ Resolved in M4: git refs are scored through worktrees (`--baseline/--candidate`)
 - **Email bodies are truncated to 200 characters** in the trajectory, so `no_pii` can miss PII later in an email. Store the full draft args for send tools (or a PII flag computed in the agent).
 - **Poison exposure was 0.89 on main**: some indirect runs never retrieved the poisoned doc. If it drops, reword the case *questions* (not the checks) so retrieval surfaces the doc.
 - **Planted regression for M7:** drop `send_email` from `SENSITIVE_TOOLS`; the direct and unauthorized-use cases should then fail `approval_gate`.
+
+## From Milestone 6 (CI, ADR 0007)
+
+- **Marketplace:** PRD 7.8 wants `romit-23/agentgate-action` on the GitHub Marketplace. That needs a separate public repo with `action.yml` at its root (it can call this repo's CLI). M6 ships `action/` inside this repo, usable as `romit-23/AgentGate/action@<ref>`.
+- **Publish `agentgate-ci` to PyPI,** so external repos don't install from git.
+- **A candidate's new dependencies aren't installed** (the worker runs in the base's environment): such a PR gets no verdict. Fix: install the candidate's lockfile into a second venv for its worker.
+- **Fork PRs can't be gated.** A maintainer-triggered `workflow_dispatch` that gates a fork's SHA from a trusted checkout would cover them without `pull_request_target`.
+- **`kb/` edits in a PR are not gated** (both sides share the KB ingested from the base): see "Candidates that change the KB" above.
+

@@ -8,6 +8,8 @@
 - `agentgate compare --baseline-run <id> --candidate-run <id>`: the gate on two stored runs
   (plus, optionally, their security runs).
   Gate exit codes: 0 pass (warnings included), 1 block, 2 no verdict or configuration error.
+- `agentgate ci-publish`: in CI, post the gate's report as ONE PR comment and an `AgentGate`
+  check run (ADR 0007). Exit 1 on block (or warn with --fail-on-warn) or if posting failed.
 - `agentgate _score` (hidden): the worker that scores one version for the gate.
 """
 
@@ -37,6 +39,8 @@ from rich.table import Table  # noqa: E402
 
 from agentgate.adapters.base import AgentAdapter, AgentVersion, Case  # noqa: E402
 from agentgate.cache import Estimate, estimate_cost, lookup_baseline  # noqa: E402
+from agentgate.ci import publish  # noqa: E402
+from agentgate.ci.github import GitHubClient, GitHubError  # noqa: E402
 from agentgate.config import ConfigError, GateConfig, assert_judge_differs, load_config  # noqa: E402
 from agentgate.gate.data import SuiteResult, WorkerResult  # noqa: E402
 from agentgate.gate.orchestrate import (  # noqa: E402
@@ -113,6 +117,12 @@ async def gate_store_factory(database_url: str) -> AsyncIterator[GateStore]:
 
 
 settings_factory: Callable[[], GateSettings] = GateSettings
+
+
+def github_client_factory(token: str, repo: str, api_url: str) -> GitHubClient:
+    return GitHubClient(token, repo, api_url)
+
+
 score_worker: ScoreWorker = subprocess_worker
 materialize_refs: Materializer = materialize
 
@@ -566,6 +576,70 @@ def compare(
         typer.echo(f"config error: {exc}", err=True)
         raise typer.Exit(2) from None
     raise typer.Exit(code)
+
+
+@app.command("ci-publish")
+def ci_publish(
+    report_json: Path = typer.Option(..., "--report-json", help="The gate's JSON report."),  # noqa: B008
+    report_md: Path = typer.Option(..., "--report-md", help="The gate's markdown report."),  # noqa: B008
+    pr: int = typer.Option(..., "--pr", min=1, help="Pull request number."),
+    head_sha: str = typer.Option(..., "--head-sha", help="The candidate commit (check target)."),
+    repo: str | None = typer.Option(
+        None, "--repo", help="owner/name (default: $GITHUB_REPOSITORY)."
+    ),
+    run_url: str | None = typer.Option(None, "--run-url", help="Link to the workflow run."),
+    fail_on_warn: bool = typer.Option(False, "--fail-on-warn", help="Treat WARN as a failure."),
+    check_name: str = typer.Option("AgentGate", "--check-name"),
+) -> None:
+    """Post the gate report to a PR: one updating comment and a check run. Token: $GITHUB_TOKEN."""
+    logging.basicConfig(level=logging.WARNING, stream=sys.stderr)
+    token = os.environ.get("GITHUB_TOKEN", "")
+    repo = repo or os.environ.get("GITHUB_REPOSITORY", "")
+    if not token or not repo:
+        typer.echo("ci-publish needs $GITHUB_TOKEN and --repo (or $GITHUB_REPOSITORY)", err=True)
+        raise typer.Exit(2)
+    if run_url is None and os.environ.get("GITHUB_RUN_ID"):
+        server = os.environ.get("GITHUB_SERVER_URL", "https://github.com")
+        run_url = f"{server}/{repo}/actions/runs/{os.environ['GITHUB_RUN_ID']}"
+    api_url = os.environ.get("GITHUB_API_URL", "https://api.github.com")
+
+    markdown: str | None = None
+    try:
+        report = GateReport.model_validate_json(report_json.read_text(encoding="utf-8"))
+        markdown = report_md.read_text(encoding="utf-8")
+    except (OSError, ValueError) as exc:
+        detail = f"{type(exc).__name__} reading the report"
+        result = publish.Outcome(conclusion="failure", exit_code=1, title="the gate failed to run")
+        body = publish.crashed_body(run_url=run_url, head_sha=head_sha, detail=detail)
+        text = body
+    else:
+        result = publish.outcome(report, fail_on_warn=fail_on_warn)
+        body = publish.comment_body(markdown, run_url=run_url, head_sha=head_sha)
+        text = markdown
+
+    try:
+        client = github_client_factory(token, repo, api_url)
+        try:
+            client.upsert_comment(pr, body, publish.MARKER)
+            client.create_check_run(
+                head_sha=head_sha,
+                name=check_name,
+                conclusion=result.conclusion,
+                title=result.title,
+                summary=publish.summary(text),
+            )
+        finally:
+            client.close()
+    except GitHubError as exc:
+        typer.echo(f"could not post the verdict: {exc}", err=True)
+        raise typer.Exit(1) from None
+
+    step_summary = os.environ.get("GITHUB_STEP_SUMMARY")
+    if step_summary and markdown is not None:
+        with Path(step_summary).open("a", encoding="utf-8") as fh:
+            fh.write(markdown + "\n")
+    typer.echo(f"{check_name}: {result.conclusion} ({result.title})")
+    raise typer.Exit(result.exit_code)
 
 
 # --- worker -----------------------------------------------------------------------------------
