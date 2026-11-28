@@ -148,7 +148,7 @@ def test_stats_and_policy_sections() -> None:
     assert cfg.policy.max_infra_error_rate == 0.05
     assert cfg.policy.agent_failure_kinds == ["step_limit", "token_budget"]
     assert cfg.policy.min_paired_cases == 10
-    assert cfg.budget.fallback_usd_per_case_run == 0.02
+    assert cfg.budget.fallback_usd_per_case_run == 0.015
 
 
 def test_sections_default_when_absent(tmp_path: Path) -> None:

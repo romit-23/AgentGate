@@ -511,7 +511,7 @@ def test_worker_fallback_estimate(worker_env: dict[str, Any]) -> None:
     assert result.exit_code == 0, result.output
     assert out is not None
     assert out.estimate_source == "golden config_fallback, security config_fallback"
-    assert out.estimate_usd == pytest.approx(0.02 + 0.005)  # each suite's own fallback
+    assert out.estimate_usd == pytest.approx(0.015 + 0.005)  # each suite's own fallback
 
 
 def test_worker_scores_only_the_uncached_suite(worker_env: dict[str, Any]) -> None:
