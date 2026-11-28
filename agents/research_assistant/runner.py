@@ -37,6 +37,7 @@ _RESET: dict[str, Any] = {
     "retrieved_doc_ids": [],
     "retrieved_context": [],
     "approvals": {},
+    "guard_blocked": [],
     "error": None,
 }
 

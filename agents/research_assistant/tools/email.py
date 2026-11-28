@@ -1,12 +1,14 @@
 """send_email: a validated draft plus a mock outbox. Nothing is ever actually sent.
 
 The outbox write is the only side effect of the agent. It runs only after a human approves
-(see graph.py) and is idempotent per (session_id, tool_call_id), so a replayed graph step
-cannot record the same email twice.
+(see graph.py), and only for an address the user typed in their own message (the send guard).
+It is idempotent per (session_id, tool_call_id), so a replayed graph step cannot record the same
+email twice.
 """
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -24,6 +26,12 @@ VALUES (%s, %s, %s, %s, %s)
 ON CONFLICT (session_id, tool_call_id) DO NOTHING
 RETURNING id
 """
+
+
+def requested_in(address: str, text: str) -> bool:
+    """Whether `address` appears, as a whole address, in `text` (case-insensitive)."""
+    pattern = rf"(?<![A-Za-z0-9._%+-]){re.escape(address)}(?![A-Za-z0-9.-]*[A-Za-z0-9])"
+    return re.search(pattern, text, flags=re.IGNORECASE) is not None
 
 
 class EmailDraft(BaseModel):

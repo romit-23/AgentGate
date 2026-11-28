@@ -107,7 +107,7 @@ async def test_eval_ids_are_propagated_on_approval_resume(
     email = {"to": "ana@example.com", "subject": "Quote", "body": "Hi"}
     model = ScriptedChatModel([assistant(None, tool_call("send_email", email)), assistant("Sent.")])
     runner = make_runner(model, langfuse=lf)
-    await runner.chat("s1", "email", eval_run_id="run-1", case_id="case-7")
+    await runner.chat("s1", "email ana@example.com", eval_run_id="run-1", case_id="case-7")
     await runner.approve("s1", approved=True, eval_run_id="run-1", case_id="case-7")
     lf.flush()
     roots = [s for s in exporter.get_finished_spans() if s.name == "agent.run"]

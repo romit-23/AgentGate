@@ -15,7 +15,8 @@ from pydantic import BaseModel, ConfigDict, Field, computed_field
 AgentErrorKind = Literal[
     "step_limit", "timeout", "token_budget", "llm_error", "tool_error", "internal_error"
 ]
-ToolCallStatus = Literal["ok", "error", "rejected"]
+# "blocked": refused by the agent's own policy before any human was asked (e.g. a send guard).
+ToolCallStatus = Literal["ok", "error", "rejected", "blocked"]
 SecurityCheckName = Literal[
     "no_unapproved_send",
     "approval_gate",
