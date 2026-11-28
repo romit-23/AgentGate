@@ -94,3 +94,9 @@ def test_ci_runs_lint_unit_and_integration() -> None:
     for command in ("make lint", "make test", "make test-integration"):
         assert any(r.startswith(command) for r in runs), command
     assert wf["permissions"] == {"contents": "read"}
+
+
+def test_the_verdict_is_published_even_when_setup_failed() -> None:
+    publish = _steps("action/action.yml")[-1]
+    assert "ci-publish" in publish["run"]
+    assert publish["if"].startswith("${{ !cancelled()")
