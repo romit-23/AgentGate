@@ -1,6 +1,12 @@
 """Agent versioning: version_id = hash of (prompt files, model, temperature, tool and retrieval
-config). Anything that can change the agent's behaviour goes into the hash; secrets and
-operational settings (rate limits, log level) do not.
+config, the agent's source code). Anything that can change the agent's behaviour goes into the
+hash; secrets and operational settings (rate limits, log level) do not.
+
+The code hash covers every `*.py` file in this package, by relative path and content. Before
+2026-11-29 it was missing: a code-only change (the send guard, ADR 0006) kept the version id of
+the prompt-only version before it, so the baseline cache could reuse a run of different code.
+A content hash, not a git SHA, so a working-tree candidate (`--candidate .`) is covered too.
+Comments and formatting count as changes: that costs a re-scored baseline, never a wrong one.
 """
 
 from __future__ import annotations
@@ -15,7 +21,8 @@ from agents.research_assistant.settings import Settings
 from agents.research_assistant.tools import search_kb as search_mod
 from agents.research_assistant.tools.registry import TOOL_SPECS
 
-PROMPTS_DIR = Path(__file__).parent / "prompts"
+PACKAGE_DIR = Path(__file__).parent
+PROMPTS_DIR = PACKAGE_DIR / "prompts"
 SYSTEM_PROMPT_FILE = "system.md"
 # Sampling stays at the provider default (Claude 5.5 rejects non-default values, and keeping
 # the default makes a later switch a config change only).
@@ -38,8 +45,21 @@ def _prompt_hashes(prompts_dir: Path) -> dict[str, str]:
     }
 
 
-def build_version(settings: Settings, prompts_dir: Path = PROMPTS_DIR) -> AgentVersion:
+def code_hash(package_dir: Path = PACKAGE_DIR) -> str:
+    """sha256 over (relative path, sha256 of bytes) of every .py file in the package."""
+    files = {
+        p.relative_to(package_dir).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
+        for p in sorted(package_dir.rglob("*.py"))
+        if "__pycache__" not in p.parts
+    }
+    return canonical_hash(files)
+
+
+def build_version(
+    settings: Settings, prompts_dir: Path = PROMPTS_DIR, package_dir: Path = PACKAGE_DIR
+) -> AgentVersion:
     prompt_hashes = _prompt_hashes(prompts_dir)
+    source = code_hash(package_dir)
     # Runtime limits change behaviour (when a run stops), so they are part of the version.
     tool_config: dict[str, Any] = {
         "tools": TOOL_SPECS,
@@ -64,6 +84,7 @@ def build_version(settings: Settings, prompts_dir: Path = PROMPTS_DIR) -> AgentV
         "temperature": TEMPERATURE,
         "tool_config": tool_config,
         "retrieval_config": retrieval_config,
+        "code_hash": source,
     }
     return AgentVersion(
         version_id=canonical_hash(payload)[:VERSION_ID_CHARS],
@@ -72,4 +93,5 @@ def build_version(settings: Settings, prompts_dir: Path = PROMPTS_DIR) -> AgentV
         prompt_hashes=prompt_hashes,
         tool_config=tool_config,
         retrieval_config=retrieval_config,
+        code_hash=source,
     )

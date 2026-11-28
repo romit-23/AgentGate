@@ -30,7 +30,8 @@ OUTPUT_PREVIEW_CHARS = 500
 
 
 class AgentVersion(BaseModel):
-    """The versioned tuple (prompt files, model, temperature, tool config, retrieval config)."""
+    """The versioned tuple (prompt files, model, temperature, tool config, retrieval config,
+    and the agent's code)."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -40,6 +41,8 @@ class AgentVersion(BaseModel):
     prompt_hashes: dict[str, str]
     tool_config: dict[str, Any]
     retrieval_config: dict[str, Any]
+    # Content hash of the agent's source code. None for versions stored before 2026-11-29.
+    code_hash: str | None = None
 
 
 class ToolCallRecord(BaseModel):
