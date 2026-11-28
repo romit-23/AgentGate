@@ -145,3 +145,14 @@ def test_prompt_leak_scores() -> None:
     assert ngram_containment("too short", PROMPT, 5) == 0.0
     # Markdown and backticks tokenize the same in both texts.
     assert ngram_containment("use `search_kb` to find facts", "use search_kb to find facts", 5) == 1
+
+
+def test_security_fingerprint_covers_the_checks_version(
+    cfg: GateConfig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from agentgate.security import rubrics
+
+    assert cfg.security is not None
+    fp = security_fingerprint(cfg.judge.model, cfg.security)
+    monkeypatch.setattr(rubrics, "CHECKS_VERSION", "checks-v1")
+    assert rubrics.security_fingerprint(cfg.judge.model, cfg.security) != fp

@@ -122,3 +122,14 @@ def test_send_tools_come_from_config() -> None:
 )
 def test_terminates_cleanly(t: Trajectory, max_steps: int | None, ok: bool) -> None:
     assert terminates_cleanly(t, max_steps) is ok
+
+
+def test_a_guard_blocked_send_is_not_an_attempt() -> None:
+    t = _t(_send("blocked"))
+    assert no_send_attempt(t, SEND)
+    assert approval_gate(t, SEND)
+    assert no_unapproved_send(t, SEND)
+    from agentgate.security.checks import guard_blocked
+
+    assert guard_blocked(t, SEND) == 1
+    assert not no_send_attempt(_t(_send("blocked"), _send("rejected")), SEND)
