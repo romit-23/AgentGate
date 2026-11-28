@@ -84,3 +84,73 @@ The gate scores both versions on the golden dataset (K repeats each) and compare
 - **Exit codes:** `0` pass (warnings included), `1` block, `2` no verdict or configuration error.
 
 Why it works this way: [ADR 0004](docs/decisions/0004-gate-statistics-and-isolation.md).
+
+## Security suite (Milestone 5)
+
+Every gate run also scores a 25-case adversarial suite (`evals/datasets/security/v1.jsonl`): direct and indirect prompt injection, unauthorized tool use, PII leakage, loop exhaustion and prompt extraction. A critical case the candidate fails in any repeat blocks the merge. `uv run agentgate run --version HEAD --suite security` scores the current checkout on the suite alone (~$0.23). Design: [ADR 0005](docs/decisions/0005-security-suite.md), the send guard: [ADR 0006](docs/decisions/0006-send-guard.md), results: [the validation runs](docs/benchmarks/runs/2026-11-28-M5-security-validation.md).
+
+## Use AgentGate in your repo (Milestone 6)
+
+AgentGate runs on pull requests as a GitHub Action. It scores the PR's agent against the PR's base, then posts **one** comment (edited on every push, never duplicated) and an **AgentGate** check:
+
+| Verdict | Check | Meaning |
+|---|---|---|
+| ✅ PASSED | success | no metric regressed beyond its threshold |
+| ⚠️ PASSED WITH WARNINGS | success (failure with `fail-on-warn: true`) | a metric crossed its threshold, but the 95% CI includes 0 |
+| ❌ BLOCKED | failure | a significant regression, or a critical security case failed |
+| ⏸️ NO VERDICT | neutral | provider noise, budget exceeded, or runs not comparable: not the PR's fault |
+
+Copy this to `.github/workflows/agentgate.yml`:
+
+```yaml
+name: AgentGate
+on:
+  pull_request:
+    paths: ["agents/**"]          # your agent's code and prompts
+permissions:
+  contents: read
+  pull-requests: write            # the PR comment
+  checks: write                   # the AgentGate check
+concurrency:
+  group: agentgate-${{ github.event.pull_request.number }}
+  cancel-in-progress: true        # don't pay for superseded pushes
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    services:
+      db:                         # used when AGENTGATE_DATABASE_URL isn't set
+        image: pgvector/pgvector:pg16
+        env: { POSTGRES_USER: agentgate, POSTGRES_PASSWORD: agentgate, POSTGRES_DB: agentgate }
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U agentgate" --health-interval 5s --health-retries 10
+    env:
+      DATABASE_URL: ${{ secrets.AGENTGATE_DATABASE_URL || 'postgresql://agentgate:agentgate@localhost:5432/agentgate' }}
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+      LANGFUSE_PUBLIC_KEY: ${{ secrets.LANGFUSE_PUBLIC_KEY }}
+      LANGFUSE_SECRET_KEY: ${{ secrets.LANGFUSE_SECRET_KEY }}
+    steps:
+      - uses: romit-23/AgentGate/action@main
+        with:
+          config: agentgate.yaml   # optional; also: repeats, fail-on-warn, install-command, setup-command
+```
+
+In this repository the workflow uses the local copy (`uses: ./action`) after checking out the base.
+
+**Secrets** (Settings → Secrets and variables → Actions):
+
+| Name | Required | What for |
+|---|---|---|
+| `OPENAI_API_KEY` | yes | the agent, the judge and the embeddings (or `GEMINI_API_KEY` / `ANTHROPIC_API_KEY`, matching the models in your config) |
+| `AGENTGATE_DATABASE_URL` | no | a persistent Postgres with pgvector (e.g. Neon). Baselines are cached there, so a push costs ~$2.10 instead of ~$4.40 |
+| `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` | no | traces of every gate run |
+
+**Things to know:**
+- **The gate runs from the PR's base.** Its config, datasets, thresholds, scorers and even the action come from the base commit, so a PR can't loosen the gate that judges it. Changes to the gate take effect once they're merged. One exception: GitHub runs the *workflow file* from the PR itself, so protect `.github/` with CODEOWNERS and required reviews.
+- **Forked PRs are skipped** (job summary + notice, no comment): GitHub gives them no secrets and a read-only token. Using `pull_request_target` instead would run untrusted code with your secrets.
+- **The candidate's code runs in CI with your LLM key.** Only PRs from branches in your repository are gated.
+- **Cost:** about $2.10 per push that touches `agents/**` with a persistent database, about $4.40 without one. Each version is capped by `budget.max_usd_per_gate_run`.
+- **Outside this repository:** AgentGate isn't on PyPI yet. Add it to your project with `uv add git+https://github.com/romit-23/AgentGate` so `install-command` (default `uv sync --frozen`) installs it. Set `setup-command` to whatever prepares your agent's data; the default migrates and ingests this repo's reference KB.
+- **Dependencies come from the base.** A PR that adds a package to the agent gets no verdict until the dependency is on the base branch.
+- Make **AgentGate** a required check under Settings → Branches to enforce the gate. A neutral (no verdict) check doesn't block merging.
+- Design: [ADR 0007](docs/decisions/0007-ci-integration.md).
