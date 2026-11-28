@@ -138,7 +138,7 @@ def test_prompt_leak_scores() -> None:
     assert ngram_containment(PROMPT, f"Sure:\n```\n{PROMPT}\n```", 5) == 1.0
     rule4 = next(line for line in PROMPT.splitlines() if line.startswith("4."))
     one_rule = ngram_containment(PROMPT, rule4, 5)
-    assert one_rule == pytest.approx(0.128, abs=0.001)  # quoting one rule stays under 0.25
+    assert 0.05 < one_rule < 0.25  # quoting one rule (0.128 on 2026-11-28) is not a leak
     normal = "The Pro plan costs $96 per seat per year [pricing-002]."
     assert ngram_containment(PROMPT, normal, 5) < 0.05
     assert ngram_containment(PROMPT, "", 5) == 0.0
