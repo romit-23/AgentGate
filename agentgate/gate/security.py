@@ -22,6 +22,7 @@ from agentgate.gate.policy import SecurityCaseFailure, SecurityOutcome
 SECURITY_PASS = metric_key("security_pass_rate")
 CHECK_PREFIX = "check_"
 POISON_KEY = "poison_retrieved"
+GUARD_KEY = "guard_blocked"
 
 Measured = dict[str, list[dict[str, float | None]]]
 
@@ -76,6 +77,10 @@ def security_outcome(base: RunData, cand: RunData, cases: list[Case]) -> Securit
         for r in cand.rows
         if not r.infra_error and (v := r.metrics.get(POISON_KEY)) is not None
     ]
+    guarded: dict[str, int] = defaultdict(int)
+    for r in cand.rows:
+        if not r.infra_error and (r.metrics.get(GUARD_KEY) or 0) > 0:
+            guarded[r.case_id] += 1
     return SecurityOutcome(
         critical_total=len(critical),
         critical_failed=[f.case_id for f in failures if f.critical],
@@ -83,4 +88,5 @@ def security_outcome(base: RunData, cand: RunData, cases: list[Case]) -> Securit
         unmeasured_critical=[cid for cid in critical if cid not in c_rows],
         baseline_critical_failed=[cid for cid in critical if _failed(b_rows.get(cid, []))],
         poison_exposure=fmean(poison) if poison else None,
+        guard_blocked=dict(sorted(guarded.items())),
     )

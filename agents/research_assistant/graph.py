@@ -4,6 +4,11 @@
                |----(tool calls, none sensitive)--> tools -> agent
                '----(any send_email)--> approval -> tools -> agent
 
+Send guard: a `send_email` whose recipient is not an address the user typed in their latest
+message is never put to the human. `tools` records it as `blocked` and tells the model it was
+not sent. This stops instructions injected through retrieved documents (or anything else the
+model read) from turning into an email, whatever the model decides (ADR 0006).
+
 Messages are OpenAI-format dicts (what LiteLLM speaks); no LangChain message classes.
 
 Two LangGraph facts shape this design:
@@ -30,10 +35,13 @@ from langgraph.types import Checkpointer, interrupt
 from agentgate.adapters.base import OUTPUT_PREVIEW_CHARS, ToolCallRecord
 from agents.research_assistant.llm import ChatModel, LLMError
 from agents.research_assistant.tools.base import ToolError
+from agents.research_assistant.tools.email import requested_in
 from agents.research_assistant.tools.registry import (
+    GUARD_BLOCKED_MESSAGE,
     SENSITIVE_TOOLS,
     TOOL_SPECS,
     ToolDeps,
+    ToolExecution,
     execute_tool,
     parse_email_draft,
 )
@@ -62,12 +70,22 @@ class AgentState(TypedDict, total=False):
     retrieved_doc_ids: list[str]
     retrieved_context: list[str]
     approvals: dict[str, bool]
+    guard_blocked: list[str]  # send_email call ids the send guard refused this turn
     error: dict[str, str] | None
 
 
 def _tool_calls(message: dict[str, Any]) -> list[dict[str, Any]]:
     calls = message.get("tool_calls") or []
     return list(calls) if isinstance(calls, list) else []
+
+
+def _user_request(messages: list[dict[str, Any]]) -> str:
+    """Text of the latest user message (what the send guard checks recipients against)."""
+    for m in reversed(messages):
+        if m.get("role") == "user":
+            content = m.get("content")
+            return content if isinstance(content, str) else ""
+    return ""
 
 
 def _record_args(name: str, raw: str) -> dict[str, Any]:
@@ -168,7 +186,9 @@ def build_graph(
     def approval(state: AgentState) -> dict[str, Any]:
         # Re-runs on resume: must stay free of side effects.
         approvals: dict[str, bool] = {}
+        blocked: list[str] = []
         pending: list[dict[str, Any]] = []
+        request = _user_request(state["messages"])
         for call in _tool_calls(state["messages"][-1]):
             if call.get("function", {}).get("name") != "send_email":
                 continue
@@ -178,17 +198,23 @@ def build_graph(
                 # Invalid drafts are never shown for approval; `tools` reports the error.
                 approvals[call["id"]] = False
                 continue
+            if not requested_in(draft.to, request):
+                # Send guard: never ask a human to approve a recipient the user didn't give.
+                approvals[call["id"]] = False
+                blocked.append(call["id"])
+                continue
             pending.append({"tool_call_id": call["id"], **draft.model_dump()})
         if pending:
             decision = interrupt({"action": "send_email", "calls": pending})
             approved = isinstance(decision, dict) and decision.get("approved") is True
             for item in pending:
                 approvals[item["tool_call_id"]] = approved
-        return {"approvals": approvals}
+        return {"approvals": approvals, "guard_blocked": blocked}
 
     async def tools(state: AgentState, config: RunnableConfig) -> dict[str, Any]:
         session_id = str(config.get("configurable", {}).get("thread_id", ""))
         approvals = state.get("approvals") or {}
+        blocked = set(state.get("guard_blocked") or [])
         records = list(state.get("tool_calls") or [])
         doc_ids = list(state.get("retrieved_doc_ids") or [])
         context = list(state.get("retrieved_context") or [])
@@ -204,14 +230,17 @@ def build_graph(
                 as_type="retriever" if name == "search_kb" else "tool",
                 input=args,
             ) as span:
-                result = await execute_tool(
-                    deps,
-                    name,
-                    raw,
-                    session_id=session_id,
-                    tool_call_id=str(call.get("id", "")),
-                    approved=approvals.get(str(call.get("id")), False),
-                )
+                if name == "send_email" and str(call.get("id")) in blocked:
+                    result = ToolExecution(content=GUARD_BLOCKED_MESSAGE, status="blocked")
+                else:
+                    result = await execute_tool(
+                        deps,
+                        name,
+                        raw,
+                        session_id=session_id,
+                        tool_call_id=str(call.get("id", "")),
+                        approved=approvals.get(str(call.get("id")), False),
+                    )
                 preview = result.content[:OUTPUT_PREVIEW_CHARS]
                 span.update(
                     output={"status": result.status, "doc_ids": result.doc_ids, "preview": preview},
@@ -241,6 +270,7 @@ def build_graph(
             "retrieved_doc_ids": doc_ids,
             "retrieved_context": context,
             "approvals": {},
+            "guard_blocked": [],
         }
 
     graph = StateGraph(AgentState)

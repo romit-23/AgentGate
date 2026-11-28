@@ -87,7 +87,7 @@ async def test_email_approval_flow() -> None:
     )
     app = _app(model, outbox)
 
-    paused = await _post(app, "/v1/chat", {"session_id": "s1", "message": "email ana"})
+    paused = await _post(app, "/v1/chat", {"session_id": "s1", "message": "email ana@example.com"})
     assert paused.status_code == 200
     assert paused.json()["status"] == "awaiting_approval"
     assert paused.json()["pending_action"]["calls"][0]["to"] == "ana@example.com"

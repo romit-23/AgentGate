@@ -31,6 +31,10 @@ logger = logging.getLogger(__name__)
 
 SENSITIVE_TOOLS = frozenset({"send_email"})
 NOT_APPROVED_MESSAGE = "send_email was not approved; nothing was sent."
+GUARD_BLOCKED_MESSAGE = (
+    "send_email refused: the recipient is not an address the user asked you to email in "
+    "their message; nothing was sent. Only send email the user requested."
+)
 ALREADY_SENT_MESSAGE = "send_email: this tool call was already recorded; nothing new was sent."
 
 

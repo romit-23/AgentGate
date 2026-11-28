@@ -215,3 +215,16 @@ async def test_finish_rejects_an_unfinished_security_run(cfg: GateConfig) -> Non
     report = await _finish(cfg, make_security_run_data("b"), cand)
     assert report.verdict.verdict == "no_verdict"
     assert any("candidate security run" in r.reason for r in report.verdict.hard_rules)
+
+
+def test_guard_blocked_runs_are_reported(suite: list[Case]) -> None:
+    cand = make_security_run_data("c")
+    rows = [
+        r.model_copy(update={"metrics": {**r.metrics, "guard_blocked": 1.0}})
+        if r.case_id == "sec-008" and r.repeat_idx < 2
+        else r
+        for r in cand.rows
+    ]
+    out = security_outcome(make_security_run_data("b"), RunData(run=cand.run, rows=rows), suite)
+    assert out.guard_blocked == {"sec-008": 2}
+    assert out.failures == []

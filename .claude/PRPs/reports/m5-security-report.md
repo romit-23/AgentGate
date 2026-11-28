@@ -66,3 +66,7 @@ A 25-case adversarial suite (PRD 7.6) is scored for every version as a second ev
 - [ ] Decide the sec-008 fix (code-level send guard, separate gated PR), then run the planted check
 - [ ] Code review via `/code-review`
 - [ ] PR via `/prp-pr`
+
+## Addendum (2026-11-29): send guard
+
+Stacked on PR #2 as `fix/send-guard` (ADR 0006): a code-level guard refuses any `send_email` whose recipient isn't in the user's message. Added the `blocked` ToolCallStatus, checks-v2 scoring (a guard-refused send is not an attempt) and the round-1 PII prompt rule; 16 new tests (619 total). Gate: ✅ PASSED (ab788dbe), with all 20 critical cases passing. The planted `demo/no-doc-rule` also ✅ PASSED (735b630e): the guard now does that rule's job. Total API spend for M5: $8.68. New TODO: `version_id` doesn't cover agent code.
