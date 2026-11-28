@@ -29,7 +29,7 @@ gates:
 
 budget:
   max_usd_per_gate_run: 3.00       # per version scored; a cold baseline is a separate, cached run
-  fallback_usd_per_case_run: 0.02  # cost estimate when no earlier run with this judge exists
+  fallback_usd_per_case_run: 0.015  # estimate when no earlier run exists: measured ~$0.012 (M5) + 25%
 
 stats:                    # paired bootstrap over cases (agentgate/stats/bootstrap.py)
   resamples: 10000
