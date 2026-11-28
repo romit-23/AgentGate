@@ -6,6 +6,8 @@
 - The two sides are scored one after the other, each under its own budget cap (ADR 0004). A side
   that can't be scored (estimate over budget, run failed or hit the cap, worker crashed) ends the
   gate with no verdict, and the decision is still stored.
+- With a security suite configured, each worker also scores it as a second eval run (ADR 0005).
+  A side whose security run is missing or unusable also ends the gate with no verdict.
 - `compare_stored` replays the same comparison on two stored runs, at no cost.
 """
 
@@ -29,9 +31,11 @@ from pydantic import BaseModel, ValidationError
 
 from agentgate.config import ConfigError, GateConfig
 from agentgate.gate.compare import Comparison, compare_runs
-from agentgate.gate.data import RunData, WorkerResult
-from agentgate.gate.policy import HardRuleResult, decide
+from agentgate.gate.data import RunData, SuiteResult, WorkerResult
+from agentgate.gate.policy import HardRuleResult, SecurityOutcome, decide
+from agentgate.gate.security import security_outcome
 from agentgate.gate.versions import Materialized
+from agentgate.provenance import read_dataset
 from agentgate.reporters.json_report import GateReport, SideInfo
 from agentgate.store import DecisionRecord, GateStore
 
@@ -131,7 +135,11 @@ def _status(side: Side, m: Materialized, res: WorkerResult, budget: float) -> st
     if res.outcome == "over_estimate":
         return f"{head}: estimate ${res.estimate_usd or 0:.2f} > ${budget:.2f}, not run"
     spent = res.cost_usd + res.judge_cost_usd
-    return f"{head}: run {(res.run_id or '')[:8]} {res.outcome}, ${spent:.2f}"
+    line = f"{head}: run {(res.run_id or '')[:8]} {res.outcome}"
+    if res.security is not None:
+        sec = res.security
+        line += f", security run {(sec.run_id or '')[:8]} {sec.outcome}"
+    return f"{line}, ${spent:.2f}"
 
 
 def _failure(side: Side, res: WorkerResult, budget: float) -> HardRuleResult:
@@ -147,7 +155,17 @@ def _failure(side: Side, res: WorkerResult, budget: float) -> HardRuleResult:
     return HardRuleResult(rule="run_status", outcome="no_verdict", reason=reason)
 
 
-def comparability(base: RunData, cand: RunData) -> list[HardRuleResult]:
+def _security_failure(side: Side, sec: SuiteResult | None, budget: float) -> HardRuleResult:
+    if sec is None:
+        reason = f"the {side} security suite was not scored"
+    elif sec.outcome == "budget_exceeded":
+        reason = f"budget exceeded, no verdict: the {side} security run hit the ${budget:.2f} cap"
+    else:
+        reason = f"the {side} security run {sec.outcome}"
+    return HardRuleResult(rule="run_status", outcome="no_verdict", reason=reason)
+
+
+def comparability(base: RunData, cand: RunData, label: str = "runs") -> list[HardRuleResult]:
     """Both runs must measure the same thing, or a difference means nothing."""
     b, c = base.run, cand.run
     problems = []
@@ -162,14 +180,16 @@ def comparability(base: RunData, cand: RunData) -> list[HardRuleResult]:
     if b.embedding_model != c.embedding_model:
         problems.append("different embedding models (the KB is ingested for one of them)")
     if problems:
-        reason = "runs are not comparable: " + ", ".join(problems)
+        reason = f"{label} are not comparable: " + ", ".join(problems)
         return [HardRuleResult(rule="comparable", outcome="no_verdict", reason=reason)]
-    return [HardRuleResult(rule="comparable", outcome="ok", reason="same dataset and judge")]
+    return [
+        HardRuleResult(rule="comparable", outcome="ok", reason=f"{label}: same dataset and judge")
+    ]
 
 
-def run_status(base: RunData, cand: RunData) -> list[HardRuleResult]:
+def run_status(base: RunData, cand: RunData, label: str = "run") -> list[HardRuleResult]:
     bad = [
-        f"{side} run {d.run.run_id[:8]} is {d.run.status}"
+        f"{side} {label} {d.run.run_id[:8]} is {d.run.status}"
         for side, d in (("baseline", base), ("candidate", cand))
         if d.run.status != "completed"
     ]
@@ -201,14 +221,36 @@ async def finish(
     judge_fingerprint: str | None,
     pr_number: int | None,
     git_sha: str,
+    base_sec: RunData | None = None,
+    cand_sec: RunData | None = None,
 ) -> GateReport:
     """Compare (when possible), decide, build the report and store the decision."""
     cmp: Comparison | None = None
+    security: SecurityOutcome | None = None
+    security_cases: int | None = None
+    sec_pair: tuple[RunData, RunData] | None = None
+    if base_sec is not None and cand_sec is not None and cfg.security_suite is not None:
+        checks = run_status(base_sec, cand_sec, "security run")
+        checks += comparability(base_sec, cand_sec, "security runs")
+        suite_hash, suite = await asyncio.to_thread(read_dataset, cfg.security_suite)
+        if suite_hash != cand_sec.run.dataset_id:
+            checks.append(
+                HardRuleResult(
+                    rule="comparable",
+                    outcome="no_verdict",
+                    reason="the security suite changed since the security runs were scored",
+                )
+            )
+        preconditions = preconditions + checks
+        if all(p.outcome != "no_verdict" for p in checks):
+            security = security_outcome(base_sec, cand_sec, suite)
+            security_cases = cand_sec.run.case_limit or len(suite)
+            sec_pair = (base_sec, cand_sec)
     if base is not None and cand is not None:
         preconditions = preconditions + run_status(base, cand) + comparability(base, cand)
         if all(p.outcome != "no_verdict" for p in preconditions):
-            cmp = compare_runs(base, cand, cfg)
-    verdict = decide(cmp, cfg, preconditions=preconditions)
+            cmp = compare_runs(base, cand, cfg, security=sec_pair)
+    verdict = decide(cmp, cfg, security=security, preconditions=preconditions)
     scored = cand or base
     report = GateReport(
         decision_id=str(uuid.uuid4()),
@@ -216,11 +258,12 @@ async def finish(
         baseline=baseline,
         candidate=candidate,
         cases=cases,
+        security_cases=security_cases,
         repeats=scored.run.repeats if scored is not None else None,
         dataset_id=dataset_id,
         judge_fingerprint=judge_fingerprint,
         stats=cfg.stats,
-        security=None,
+        security=security,
         created_at=datetime.now(UTC).isoformat(timespec="seconds"),
     )
     await store.record_decision(
@@ -263,7 +306,13 @@ def _side(m: Materialized, res: WorkerResult | None) -> SideInfo:
         version_id=res.version.version_id,
         model=res.version.model,
         run_id=res.run_id if usable else None,
-        cached=res.outcome == "cached",
+        security_run_id=(
+            res.security.run_id
+            if res.security is not None and res.security.outcome in USABLE
+            else None
+        ),
+        cached=res.outcome == "cached"
+        and (res.security is None or res.security.outcome == "cached"),
         cost_usd=res.cost_usd + res.judge_cost_usd,
         estimate_usd=res.estimate_usd,
     )
@@ -296,6 +345,7 @@ async def run_gate(
     results: dict[Side, WorkerResult | None] = {"baseline": None, "candidate": None}
     preconditions: list[HardRuleResult] = []
     data: dict[Side, RunData] = {}
+    data_sec: dict[Side, RunData] = {}
     with materialize_refs(
         repo, baseline=baseline_ref, candidate=candidate_ref, adapter=cfg.agent.adapter
     ) as (b, c):
@@ -325,6 +375,12 @@ async def run_gate(
                 preconditions.append(_failure(side, res, budget))
                 break
             data[side] = await store.load_run(res.run_id)
+            if cfg.security_suite is not None:
+                sec = res.security
+                if sec is None or sec.outcome not in USABLE or sec.run_id is None:
+                    preconditions.append(_security_failure(side, sec, budget))
+                    break
+                data_sec[side] = await store.load_run(sec.run_id)
 
     report = await finish(
         cfg=cfg,
@@ -339,6 +395,8 @@ async def run_gate(
         judge_fingerprint=judge_fingerprint,
         pr_number=pr_number,
         git_sha=git_sha,
+        base_sec=data_sec.get("baseline"),
+        cand_sec=data_sec.get("candidate"),
     )
     logger.info("gate.done", extra={"duration_s": round(time.monotonic() - started, 1)})
     return report
@@ -352,26 +410,39 @@ async def compare_stored(
     store: GateStore,
     pr_number: int | None,
     git_sha: str,
+    baseline_security_run_id: str | None = None,
+    candidate_security_run_id: str | None = None,
 ) -> GateReport:
     base = await store.load_run(baseline_run_id)
     cand = await store.load_run(candidate_run_id)
+    base_sec = cand_sec = None
+    if baseline_security_run_id is not None and candidate_security_run_id is not None:
+        base_sec = await store.load_run(baseline_security_run_id)
+        cand_sec = await store.load_run(candidate_security_run_id)
+        if base_sec.run.version_id != base.run.version_id or (
+            cand_sec.run.version_id != cand.run.version_id
+        ):
+            raise ConfigError("a security run belongs to a different version than its golden run")
 
-    def side(d: RunData) -> SideInfo:
+    def side(d: RunData, sec: RunData | None) -> SideInfo:
         return SideInfo(
             git_sha=d.run.git_sha,
             version_id=d.run.version_id,
             model=d.run.model,
             run_id=d.run.run_id,
+            security_run_id=sec.run.run_id if sec is not None else None,
             cached=True,
         )
 
     return await finish(
         cfg=cfg,
         store=store,
-        baseline=side(base),
-        candidate=side(cand),
+        baseline=side(base, base_sec),
+        candidate=side(cand, cand_sec),
         base=base,
         cand=cand,
+        base_sec=base_sec,
+        cand_sec=cand_sec,
         preconditions=[],
         cases=len({r.case_id for r in cand.rows}) or None,
         dataset_id=cand.run.dataset_id,

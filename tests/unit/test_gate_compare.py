@@ -30,8 +30,13 @@ def _metric(cmp: Comparison, name: str) -> MetricComparison:
 def test_identical_runs_have_zero_deltas(cfg: GateConfig) -> None:
     cmp = compare_runs(make_run_data("a"), make_run_data("b"), cfg)
     names = [m.metric for m in cmp.metrics]
-    assert names == [g for g in cfg.gates if g != "security_pass_rate"]
+    assert names == list(cfg.gates)
+    sec = _metric(cmp, "security_pass_rate")
+    assert (sec.delta, sec.note) == (None, "security suite not run")  # no security runs given
+    assert cmp.security_rates is None
     for m in cmp.metrics:
+        if m.metric == "security_pass_rate":
+            continue
         assert m.delta == pytest.approx(0.0), m.metric
         assert m.ci_low is not None and m.ci_high is not None
         assert m.ci_low <= 0 <= m.ci_high

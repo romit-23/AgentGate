@@ -112,8 +112,24 @@ class RunData:
 WorkerOutcome = Literal["cached", "completed", "budget_exceeded", "failed", "over_estimate"]
 
 
+class SuiteResult(BaseModel):
+    """The security suite's run for one version (its own eval run, ADR 0005)."""
+
+    outcome: WorkerOutcome
+    run_id: str | None = None
+    estimate_usd: float | None = None
+    estimate_source: str | None = None
+    cost_usd: float = 0.0
+    judge_cost_usd: float = 0.0
+
+
 class WorkerResult(BaseModel):
-    """What a scoring worker (`agentgate _score`) reports back to the gate."""
+    """What a scoring worker (`agentgate _score`) reports back to the gate.
+
+    `outcome` and `run_id` are the golden run's. `security` is the security suite's run (None when
+    no suite is configured, or when golden scoring was unusable). `estimate_usd`, `cost_usd` and
+    `judge_cost_usd` cover BOTH suites: they are what this version cost the gate run.
+    """
 
     outcome: WorkerOutcome
     run_id: str | None = None
@@ -122,3 +138,4 @@ class WorkerResult(BaseModel):
     estimate_source: str | None = None
     cost_usd: float = 0.0
     judge_cost_usd: float = 0.0
+    security: SuiteResult | None = None

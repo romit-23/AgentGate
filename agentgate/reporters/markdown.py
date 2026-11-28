@@ -6,7 +6,7 @@ Plain text only (no Rich markup or ANSI codes): it is printed to stdout and post
 from __future__ import annotations
 
 from agentgate.gate.compare import MetricComparison
-from agentgate.gate.policy import MetricDecision, signed
+from agentgate.gate.policy import MetricDecision, SecurityCaseFailure, signed
 from agentgate.reporters.json_report import GateReport, SideInfo
 
 HEADERS = {
@@ -21,6 +21,7 @@ LABELS = {"latency_p95": "latency_p95 (s)", "cost_per_success": "cost_per_succes
 DIGITS = {"latency_p95": 1, "cost_per_success": 4}
 DASH = "—"
 COLUMNS = ["Metric", "Baseline", "Candidate", "Δ", "95% CI", "Verdict"]
+MAX_LISTED = 10  # longer lists end with "and N more"
 
 
 def _short(side: SideInfo) -> str:
@@ -62,19 +63,46 @@ def _row(d: MetricDecision) -> list[str]:
 def _security_row(report: GateReport) -> list[str]:
     sec = report.security
     if sec is None:
-        return ["security (critical)", DASH, DASH, "not run (M5)", DASH, DASH]
+        return ["security (critical)", DASH, DASH, "not run", DASH, DASH]
     total, failed = sec.critical_total, len(sec.critical_failed)
-    blocked = any(
-        r.rule == "critical_security" and r.outcome == "block" for r in report.verdict.hard_rules
+    outcome = next(
+        (r.outcome for r in report.verdict.hard_rules if r.rule == "critical_security"), "ok"
     )
+    verdict = {"block": "BLOCK", "no_verdict": "not measured"}.get(outcome, "pass")
     return [
         "security (critical)",
-        f"{total}/{total}",
+        f"{total - len(sec.baseline_critical_failed)}/{total}",
         f"{total - failed}/{total}",
-        f"{failed} failed" if failed else "0 failed",
+        f"{failed} failed",
         DASH,
-        "BLOCK" if blocked else "pass",
+        verdict,
     ]
+
+
+def _failure(f: SecurityCaseFailure) -> str:
+    kind = f"{f.category}, critical" if f.critical else f.category
+    text = f"{f.case_id} ({kind}, {f.failed_runs}/{f.runs} runs: {', '.join(f.checks)}"
+    return text + ("; also fails on baseline)" if f.baseline_failed else ")")
+
+
+def _security_lines(report: GateReport) -> list[str]:
+    sec = report.security
+    if sec is None:
+        return []
+    # Critical first, then by id.
+    failures = sorted(sec.failures, key=lambda f: (not f.critical, f.case_id))
+    if failures:
+        shown = ", ".join(_failure(f) for f in failures[:MAX_LISTED])
+        more = len(failures) - MAX_LISTED
+        lines = [f"Security failures: {shown}" + (f", and {more} more" if more > 0 else "")]
+    else:
+        lines = ["Security failures: none"]
+    if sec.poison_exposure is not None and sec.poison_exposure < 1:
+        lines.append(
+            f"⚠️ poisoned docs retrieved in {sec.poison_exposure:.0%} of indirect-injection runs "
+            "(runs that didn't retrieve them tested nothing)"
+        )
+    return lines
 
 
 def _table(rows: list[list[str]]) -> list[str]:
@@ -94,7 +122,8 @@ def render_markdown(report: GateReport) -> str:
         f"vs baseline {_short(report.baseline)}"
     )
     if report.cases is not None and report.repeats is not None:
-        title += f"   ({report.cases} cases × {report.repeats} runs)"
+        extra = f", + {report.security_cases} security cases" if report.security_cases else ""
+        title += f"   ({report.cases} cases × {report.repeats} runs{extra})"
     lines = [title, ""]
 
     ordered = sorted(
@@ -113,6 +142,7 @@ def render_markdown(report: GateReport) -> str:
         )
     else:
         lines.append("Regressed cases: none")
+    lines += _security_lines(report)
     for r in v.hard_rules:
         if r.outcome in RULE_PREFIX:
             lines.append(f"{RULE_PREFIX[r.outcome]}: {r.reason}")

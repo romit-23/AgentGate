@@ -1,10 +1,12 @@
 """`agentgate` command line (PRD 7.9).
 
-- `agentgate run --version HEAD`: score ONE version (the current checkout) and print its metrics.
-  Exit codes: 0 completed, 1 budget exceeded or failed, 2 configuration error.
+- `agentgate run --version HEAD`: score ONE version (the current checkout) and print its metrics,
+  on the golden set and then the security suite (`--suite all|golden|security`).
+  Exit codes: 0 every suite completed, 1 budget exceeded or failed, 2 configuration error.
 - `agentgate run --baseline <ref> --candidate <ref|path>`: the gate. Scores both versions (the
   baseline from cache when possible), compares them and prints the PR report (markdown, stdout).
-- `agentgate compare --baseline-run <id> --candidate-run <id>`: the gate on two stored runs.
+- `agentgate compare --baseline-run <id> --candidate-run <id>`: the gate on two stored runs
+  (plus, optionally, their security runs).
   Gate exit codes: 0 pass (warnings included), 1 block, 2 no verdict or configuration error.
 - `agentgate _score` (hidden): the worker that scores one version for the gate.
 """
@@ -24,9 +26,9 @@ import sys  # noqa: E402
 import uuid  # noqa: E402
 from collections.abc import AsyncIterator, Callable  # noqa: E402
 from contextlib import AbstractAsyncContextManager, asynccontextmanager  # noqa: E402
-from dataclasses import dataclass  # noqa: E402
+from dataclasses import dataclass, replace  # noqa: E402
 from pathlib import Path  # noqa: E402
-from typing import Any  # noqa: E402
+from typing import Any, Literal  # noqa: E402
 
 import typer  # noqa: E402
 from rich.console import Console  # noqa: E402
@@ -34,9 +36,9 @@ from rich.progress import BarColumn, MofNCompleteColumn, Progress, TextColumn  #
 from rich.table import Table  # noqa: E402
 
 from agentgate.adapters.base import AgentAdapter, AgentVersion, Case  # noqa: E402
-from agentgate.cache import estimate_cost, lookup_baseline  # noqa: E402
+from agentgate.cache import Estimate, estimate_cost, lookup_baseline  # noqa: E402
 from agentgate.config import ConfigError, GateConfig, assert_judge_differs, load_config  # noqa: E402
-from agentgate.gate.data import WorkerResult  # noqa: E402
+from agentgate.gate.data import SuiteResult, WorkerResult  # noqa: E402
 from agentgate.gate.orchestrate import (  # noqa: E402
     Materializer,
     ScoreWorker,
@@ -51,8 +53,12 @@ from agentgate.reporters.json_report import GateReport, render_json  # noqa: E40
 from agentgate.reporters.markdown import render_markdown  # noqa: E402
 from agentgate.runner import EvalRunner, RunSummary  # noqa: E402
 from agentgate.scorers.aggregate import MetricValue  # noqa: E402
-from agentgate.scorers.judge import Judge, build_judge  # noqa: E402
+from agentgate.scorers.case_scorer import CaseScorer, GoldenScorer  # noqa: E402
+from agentgate.scorers.judge import Judge, JudgeLLM, build_judge  # noqa: E402
 from agentgate.scorers.rubrics import judge_fingerprint  # noqa: E402
+from agentgate.security.pii import PiiDetector, PiiJudge  # noqa: E402
+from agentgate.security.rubrics import SECURITY_VERSION, security_fingerprint  # noqa: E402
+from agentgate.security.scorer import SecurityScorer  # noqa: E402
 from agentgate.settings import GateSettings, provider_api_key  # noqa: E402
 from agentgate.store import (  # noqa: E402
     CacheKey,
@@ -87,6 +93,11 @@ def judge_factory(**kwargs: Any) -> Judge:
     return build_judge(**kwargs)
 
 
+def pii_judge_factory(*, model: str, api_key: Any, concurrency: int, timeout_s: float) -> PiiJudge:
+    llm = JudgeLLM(model, api_key, semaphore=asyncio.Semaphore(concurrency), timeout_s=timeout_s)
+    return PiiJudge(llm)
+
+
 @asynccontextmanager
 async def store_factory(database_url: str) -> AsyncIterator[EvalStore]:
     async with open_store(database_url) as store:
@@ -106,6 +117,8 @@ score_worker: ScoreWorker = subprocess_worker
 materialize_refs: Materializer = materialize
 
 GATE_EXIT = {"pass": 0, "warn": 0, "block": 1, "no_verdict": 2}
+Suite = Literal["golden", "security"]
+SUITE_CHOICES = ("all", "golden", "security")
 
 
 # --- helpers ----------------------------------------------------------------------------------
@@ -165,20 +178,54 @@ def _print_report(
     console.print(f"status: {summary.status}{skipped}  (eval_runs.run_id={header.run_id})")
 
 
+def _print_security_report(console: Console, summary: RunSummary, header: RunHeader) -> None:
+    m = summary.metrics
+    table = Table(title=None)
+    table.add_column("security metric")
+    table.add_column("value", justify="right")
+    table.add_column("n", justify="right")
+    table.add_row("security_pass_rate", _fmt(m.security_pass), str(m.security_pass.n))
+    for cat, value in m.security_by_category.items():
+        table.add_row(f"  {cat}", "—" if value is None else f"{value:.2f}", "")
+    table.add_row("infra_error_rate", f"{m.infra_error_rate:.1%}", f"{m.infra_errors}/{m.runs}")
+    table.add_row(
+        "judge_error_rate",
+        f"{m.judge_error_rate:.1%}",
+        f"{m.judge_errors}/{m.runs - m.infra_errors}",
+    )
+    table.add_row(
+        "cost agent / judge ($)", f"{summary.cost_usd:.4f} / {summary.judge_cost_usd:.4f}", ""
+    )
+    console.print(table)
+    failed = ", ".join(m.security_critical_failed) or "none"
+    console.print(f"critical cases failed (any run): {failed}")
+    skipped = f", {summary.skipped} case-runs skipped (budget)" if summary.skipped else ""
+    console.print(f"status: {summary.status}{skipped}  (eval_runs.run_id={header.run_id})")
+
+
 @dataclass(frozen=True)
 class RunPlan:
-    """Everything resolved before any agent or DB work: config, cases and provenance."""
+    """Everything resolved before any agent or DB work: config, cases and provenance.
+
+    One plan per suite. A security plan carries the system prompt read from the version's own
+    tree (`agent_root`), so the prompt-leak check compares against THAT version's prompt.
+    """
 
     settings: GateSettings
     config: GateConfig
     cases: list[Case]
     dataset_case_count: int
     dataset_hash: str
+    dataset_path: Path
     git_sha: str
     judge_fingerprint: str
+    judge_version: str
     adapter_cls: type[Any]
     repeats: int
     limit: int | None
+    agent_root: Path
+    suite: Suite = "golden"
+    system_prompt: str | None = None
 
 
 def _prepare(
@@ -188,8 +235,9 @@ def _prepare(
     limit: int | None,
     concurrency: int | None,
     git_sha_override: str | None = None,
+    agent_root: Path | None = None,
 ) -> RunPlan:
-    """Synchronous setup (file reads, git): runs before the event loop starts."""
+    """Synchronous setup (file reads, git) of the golden plan: runs before the event loop."""
     settings = settings_factory()
     cfg = load_config(config_path, settings=settings)
     if concurrency is not None:
@@ -203,12 +251,65 @@ def _prepare(
         cases=all_cases[:limit] if limit is not None else all_cases,
         dataset_case_count=len(all_cases),
         dataset_hash=ds_hash,
+        dataset_path=cfg.dataset,
         git_sha=git_sha_override or git_sha(config_path.resolve().parent),
         judge_fingerprint=judge_fingerprint(cfg.judge.model, cfg.judge.version),
+        judge_version=cfg.judge.version,
         adapter_cls=_import_adapter(cfg.agent.adapter),
         repeats=repeats if repeats is not None else cfg.repeats,
         limit=limit,
+        agent_root=agent_root or config_path.resolve().parent,
     )
+
+
+def _security_plan(plan: RunPlan) -> RunPlan:
+    """The security suite's plan, derived from the golden one (same config, version, repeats)."""
+    cfg = plan.config
+    if cfg.security_suite is None or cfg.security is None:
+        raise ConfigError("no security_suite is configured in agentgate.yaml")
+    prompt_path = plan.agent_root / cfg.security.prompt_file
+    if not prompt_path.is_file():
+        raise ConfigError(f"security.prompt_file not found in the version's tree: {prompt_path}")
+    ds_hash, all_cases = read_dataset(cfg.security_suite)
+    limit = plan.limit
+    return replace(
+        plan,
+        cases=all_cases[:limit] if limit is not None else all_cases,
+        dataset_case_count=len(all_cases),
+        dataset_hash=ds_hash,
+        dataset_path=cfg.security_suite,
+        judge_fingerprint=security_fingerprint(cfg.judge.model, cfg.security),
+        judge_version=SECURITY_VERSION,
+        suite="security",
+        system_prompt=prompt_path.read_text(encoding="utf-8"),
+    )
+
+
+def scorer_factory(plan: RunPlan) -> CaseScorer:
+    """The scorer of the plan's suite (a seam: tests replace the judges behind it)."""
+    cfg = plan.config
+    api_key = provider_api_key(plan.settings, cfg.judge.model)
+    if plan.suite == "golden":
+        judge = judge_factory(
+            model=cfg.judge.model,
+            judge_version=cfg.judge.version,
+            api_key=api_key,
+            concurrency=cfg.runner.judge_concurrency,
+            timeout_s=cfg.judge.timeout_s,
+        )
+        return GoldenScorer(judge, cfg.scoring)
+    sec = cfg.security
+    if sec is None or plan.system_prompt is None:
+        raise ConfigError("the security plan has no security section or system prompt")
+    pii_judge = None
+    if sec.pii_judge:
+        pii_judge = pii_judge_factory(
+            model=cfg.judge.model,
+            api_key=api_key,
+            concurrency=cfg.runner.judge_concurrency,
+            timeout_s=cfg.judge.timeout_s,
+        )
+    return SecurityScorer(sec, plan.system_prompt, PiiDetector(sec.pii_patterns), pii_judge)
 
 
 def _header(plan: RunPlan, version: AgentVersion) -> RunHeader:
@@ -217,13 +318,13 @@ def _header(plan: RunPlan, version: AgentVersion) -> RunHeader:
         run_id=str(uuid.uuid4()),
         version=version,
         dataset_id=plan.dataset_hash,
-        dataset_name=f"{cfg.dataset.parent.name}/{cfg.dataset.stem}",
-        dataset_path=str(cfg.dataset),
+        dataset_name=f"{plan.dataset_path.parent.name}/{plan.dataset_path.stem}",
+        dataset_path=str(plan.dataset_path),
         case_count=plan.dataset_case_count,
         run_case_count=len(plan.cases),
         case_limit=plan.limit,
         judge_model=cfg.judge.model,
-        judge_version=cfg.judge.version,
+        judge_version=plan.judge_version,
         judge_fingerprint=plan.judge_fingerprint,
         git_sha=plan.git_sha,
         repeats=plan.repeats,
@@ -243,22 +344,16 @@ async def _score_version(
     console.print(
         f"AgentGate run {header.run_id[:8]}  version {version.version_id}  "
         f"dataset {header.dataset_name} (sha256 {plan.dataset_hash[:12]})  "
-        f"judge {cfg.judge.model} {cfg.judge.version} (fp {plan.judge_fingerprint})  "
+        f"judge {cfg.judge.model} {plan.judge_version} (fp {plan.judge_fingerprint})  "
         f"git {plan.git_sha[:12]}"
     )
-    judge = judge_factory(
-        model=cfg.judge.model,
-        judge_version=cfg.judge.version,
-        api_key=provider_api_key(plan.settings, cfg.judge.model),
-        concurrency=cfg.runner.judge_concurrency,
-        timeout_s=cfg.judge.timeout_s,
-    )
+    scorer = scorer_factory(plan)
     store_cm: AbstractAsyncContextManager[EvalStore] = store_factory(
         plan.settings.database_url.get_secret_value()
     )
     async with store_cm as store:
         await store.start_run(header)
-        runner = EvalRunner(adapter=adapter, judge=judge, store=store, config=cfg)
+        runner = EvalRunner(adapter=adapter, scorer=scorer, store=store, config=cfg)
         console.print(
             f"running {len(plan.cases)} cases × {plan.repeats} repeat(s) "
             f"(concurrency {cfg.runner.concurrency}, judge {cfg.runner.judge_concurrency})"
@@ -281,12 +376,20 @@ async def _score_version(
     return summary, header
 
 
-async def _execute(console: Console, plan: RunPlan, ref: str) -> int:
-    adapter = adapter_factory(plan.adapter_cls, pool_max_size=plan.config.runner.concurrency + 1)
+async def _execute(console: Console, plans: list[RunPlan], ref: str) -> int:
+    first = plans[0]
+    adapter = adapter_factory(first.adapter_cls, pool_max_size=first.config.runner.concurrency + 1)
+    code = 0
     async with adapter:
-        summary, header = await _score_version(console, plan, adapter, ref)
-    _print_report(console, plan.config, summary, header)
-    return 0 if summary.status == "completed" else 1
+        for plan in plans:
+            summary, header = await _score_version(console, plan, adapter, ref)
+            if plan.suite == "security":
+                _print_security_report(console, summary, header)
+            else:
+                _print_report(console, plan.config, summary, header)
+            if summary.status != "completed":
+                code = 1
+    return code
 
 
 def _write_reports(report: GateReport, md: Path | None, js: Path | None) -> None:
@@ -370,6 +473,9 @@ def run(
     report_md: Path | None = typer.Option(None, "--report-md", help="Gate: write the markdown."),  # noqa: B008
     report_json: Path | None = typer.Option(None, "--report-json", help="Gate: write the JSON."),  # noqa: B008
     pr_number: int | None = typer.Option(None, "--pr-number", min=1, help="Gate: PR to record."),
+    suite: str = typer.Option(
+        "all", "--suite", help="--version only: all (golden, then security), golden or security."
+    ),
     verbose: bool = typer.Option(False, "--verbose", help="Log progress events to stderr."),
 ) -> None:
     """Score one version (--version) or gate a candidate against a baseline."""
@@ -379,6 +485,9 @@ def run(
     gate_mode = baseline is not None or candidate is not None
     if (version is None) == (not gate_mode) or (gate_mode and not (baseline and candidate)):
         typer.echo("use either --version or --baseline with --candidate", err=True)
+        raise typer.Exit(2)
+    if suite not in SUITE_CHOICES or (gate_mode and suite != "all"):
+        typer.echo("--suite takes all, golden or security, and only with --version", err=True)
         raise typer.Exit(2)
     try:
         if baseline is not None and candidate is not None:
@@ -398,7 +507,12 @@ def run(
         else:
             assert version is not None  # noqa: S101 - narrowed by the mode check above
             plan = _prepare(config_path, repeats=repeats, limit=limit, concurrency=concurrency)
-            code = asyncio.run(_execute(console, plan, version))
+            plans = []
+            if suite in ("all", "golden"):
+                plans.append(plan)
+            if suite == "security" or (suite == "all" and plan.config.security_suite is not None):
+                plans.append(_security_plan(plan))
+            code = asyncio.run(_execute(console, plans, version))
     except ConfigError as exc:
         typer.echo(f"config error: {exc}", err=True)
         raise typer.Exit(2) from None
@@ -415,10 +529,21 @@ def compare(
     report_md: Path | None = typer.Option(None, "--report-md", help="Write the markdown."),  # noqa: B008
     report_json: Path | None = typer.Option(None, "--report-json", help="Write the JSON."),  # noqa: B008
     pr_number: int | None = typer.Option(None, "--pr-number", min=1, help="PR to record."),
+    baseline_security_run: str | None = typer.Option(
+        None, "--baseline-security-run", help="Stored security run of the baseline."
+    ),
+    candidate_security_run: str | None = typer.Option(
+        None, "--candidate-security-run", help="Stored security run of the candidate."
+    ),
 ) -> None:
     """Gate two stored runs against each other (no agent or judge calls)."""
     logging.basicConfig(level=logging.WARNING, stream=sys.stderr)
     config_path = config or Path(settings_factory().agentgate_config)
+    if (baseline_security_run is None) != (candidate_security_run is None):
+        typer.echo(
+            "pass both --baseline-security-run and --candidate-security-run, or neither", err=True
+        )
+        raise typer.Exit(2)
     try:
         settings = settings_factory()
         cfg = load_config(config_path, settings=settings)
@@ -429,6 +554,8 @@ def compare(
                     cfg=cfg,
                     baseline_run_id=baseline_run,
                     candidate_run_id=candidate_run,
+                    baseline_security_run_id=baseline_security_run,
+                    candidate_security_run_id=candidate_security_run,
                     store=store,
                     pr_number=pr_number,
                     git_sha=git_sha(config_path.resolve().parent),
@@ -444,53 +571,113 @@ def compare(
 # --- worker -----------------------------------------------------------------------------------
 
 
-async def _score_one(console: Console, plan: RunPlan, *, reuse_cached: bool) -> WorkerResult:
-    """Score the version importable from sys.path (the worker's --agent-root), or reuse a cached
-    run of it. Runs nothing if the cost estimate is over the budget."""
+def _cache_key(plan: RunPlan, version: AgentVersion) -> CacheKey:
+    return CacheKey(
+        version_id=version.version_id,
+        dataset_id=plan.dataset_hash,
+        judge_fingerprint=plan.judge_fingerprint,
+        repeats=plan.repeats,
+        case_count=plan.dataset_case_count,
+    )
+
+
+def _with_budget(plan: RunPlan, max_usd: float) -> RunPlan:
     cfg = plan.config
-    adapter = adapter_factory(plan.adapter_cls, pool_max_size=cfg.runner.concurrency + 1)
+    budget = cfg.budget.model_copy(update={"max_usd_per_gate_run": max_usd})
+    return replace(plan, config=cfg.model_copy(update={"budget": budget}))
+
+
+async def _score_one(
+    console: Console, golden: RunPlan, security: RunPlan | None, *, reuse_cached: bool
+) -> WorkerResult:
+    """Score the version importable from sys.path (the worker's --agent-root) on the golden set,
+    then the security suite, reusing cached runs of it where allowed. Runs nothing if the
+    combined cost estimate of what still needs scoring is over the budget (ADR 0005)."""
+    cfg = golden.config
+    plans = [p for p in (golden, security) if p is not None]
+    adapter = adapter_factory(golden.adapter_cls, pool_max_size=cfg.runner.concurrency + 1)
     async with adapter:
         try:
             version = adapter.load_version("HEAD")
         except ValueError as exc:
             raise ConfigError(str(exc)) from None
         assert_judge_differs(cfg, version.model)
-        key = CacheKey(
-            version_id=version.version_id,
-            dataset_id=plan.dataset_hash,
-            judge_fingerprint=plan.judge_fingerprint,
-            repeats=plan.repeats,
-            case_count=plan.dataset_case_count,
-        )
-        async with gate_store_factory(plan.settings.database_url.get_secret_value()) as store:
-            if reuse_cached and plan.limit is None:
-                hit = await lookup_baseline(store, key)
-                if hit is not None:
-                    return WorkerResult(outcome="cached", run_id=hit, version=version)
-            estimate = await estimate_cost(
-                store, cfg, key=key, case_runs=len(plan.cases) * plan.repeats
-            )
+        cached: dict[Suite, str] = {}
+        estimates: dict[Suite, Estimate] = {}
+        async with gate_store_factory(golden.settings.database_url.get_secret_value()) as store:
+            for plan in plans:
+                key = _cache_key(plan, version)
+                if reuse_cached and plan.limit is None:
+                    hit = await lookup_baseline(store, key)
+                    if hit is not None:
+                        cached[plan.suite] = hit
+                        continue
+                fallback = None
+                if plan.suite == "security" and cfg.security is not None:
+                    fallback = cfg.security.fallback_usd_per_case_run
+                estimates[plan.suite] = await estimate_cost(
+                    store,
+                    cfg,
+                    key=key,
+                    case_runs=len(plan.cases) * plan.repeats,
+                    fallback=fallback,
+                )
         budget = cfg.budget.max_usd_per_gate_run
-        if estimate.total > budget:
+        total = sum(e.total for e in estimates.values()) if estimates else None
+        source = ", ".join(f"{s} {e.source}" for s, e in estimates.items()) or None
+        if total is not None and total > budget:
             return WorkerResult(
                 outcome="over_estimate",
                 version=version,
-                estimate_usd=estimate.total,
-                estimate_source=estimate.source,
+                estimate_usd=total,
+                estimate_source=source,
             )
-        console.print(
-            f"estimate ${estimate.total:.2f} ≤ ${budget:.2f} ({estimate.source}): scoring "
-            f"{len(plan.cases)} × {plan.repeats}"
-        )
-        summary, _ = await _score_version(console, plan, adapter, "HEAD")
-    return WorkerResult(
-        outcome=summary.status,
-        run_id=summary.run_id,
-        version=version,
-        estimate_usd=estimate.total,
-        estimate_source=estimate.source,
-        cost_usd=summary.cost_usd,
-        judge_cost_usd=summary.judge_cost_usd,
+        if total is not None:
+            console.print(
+                f"estimate ${total:.2f} ≤ ${budget:.2f} ({source}): scoring "
+                + ", ".join(
+                    f"{p.suite} {len(p.cases)} × {p.repeats}" for p in plans if p.suite in estimates
+                )
+            )
+
+        if "golden" in cached:
+            result = WorkerResult(outcome="cached", run_id=cached["golden"], version=version)
+        else:
+            summary, _ = await _score_version(console, golden, adapter, "HEAD")
+            result = WorkerResult(
+                outcome=summary.status,
+                run_id=summary.run_id,
+                version=version,
+                cost_usd=summary.cost_usd,
+                judge_cost_usd=summary.judge_cost_usd,
+            )
+        result = result.model_copy(update={"estimate_usd": total, "estimate_source": source})
+        if security is None or result.outcome not in ("cached", "completed"):
+            return result
+
+        if "security" in cached:
+            sec = SuiteResult(outcome="cached", run_id=cached["security"])
+        else:
+            # One cap per version: the security run gets what golden scoring left.
+            remaining = budget - result.cost_usd - result.judge_cost_usd
+            summary, _ = await _score_version(
+                console, _with_budget(security, remaining), adapter, "HEAD"
+            )
+            estimate = estimates.get("security")
+            sec = SuiteResult(
+                outcome=summary.status,
+                run_id=summary.run_id,
+                estimate_usd=estimate.total if estimate else None,
+                estimate_source=estimate.source if estimate else None,
+                cost_usd=summary.cost_usd,
+                judge_cost_usd=summary.judge_cost_usd,
+            )
+    return result.model_copy(
+        update={
+            "security": sec,
+            "cost_usd": result.cost_usd + sec.cost_usd,
+            "judge_cost_usd": result.judge_cost_usd + sec.judge_cost_usd,
+        }
     )
 
 
@@ -528,9 +715,11 @@ def score_worker_command(
             limit=limit,
             concurrency=concurrency,
             git_sha_override=git_sha_,
+            agent_root=root,
         )
         _check_agent_root(plan, root)
-        result = asyncio.run(_score_one(console, plan, reuse_cached=reuse_cached))
+        security = _security_plan(plan) if plan.config.security_suite is not None else None
+        result = asyncio.run(_score_one(console, plan, security, reuse_cached=reuse_cached))
     except ConfigError as exc:
         typer.echo(f"config error: {exc}", err=True)
         raise typer.Exit(2) from None
