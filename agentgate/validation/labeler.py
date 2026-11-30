@@ -8,7 +8,7 @@ would otherwise read as markup and drop.
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
@@ -18,7 +18,7 @@ from rich.text import Text
 
 from agentgate.scorers.rubrics import JUDGE_PROMPTS
 from agentgate.validation.labels import Answer, Label, append_label
-from agentgate.validation.sample import Sample, SampleItem
+from agentgate.validation.sample import METRICS, Metric, Sample, SampleItem
 
 logger = logging.getLogger(__name__)
 
@@ -39,11 +39,12 @@ def _say(console: Console, text: str = "", style: str = "") -> None:
     console.print(Text(text, style=style))
 
 
-def show_rules(console: Console, judge_version: str) -> None:
+def show_rules(console: Console, judge_version: str, metrics: Collection[Metric] = METRICS) -> None:
     _say(console, "How to label", "bold")
-    _say(console, "\nCORRECT: would you accept this answer, given the expected answer?")
-    for step in JUDGE_PROMPTS[judge_version].correctness_steps:
-        _say(console, f"  - {step}")
+    if "answer_correctness" in metrics:
+        _say(console, "\nCORRECT: would you accept this answer, given the expected answer?")
+        for step in JUDGE_PROMPTS[judge_version].correctness_steps:
+            _say(console, f"  - {step}")
     _say(console, "\nGROUNDED:")
     for rule in GROUNDEDNESS_RULES:
         _say(console, f"  - {rule}")
@@ -64,12 +65,15 @@ def _ask(console: Console, prompt: str, ask: Callable[[str], str]) -> Answer | C
         _say(console, KEY_HELP, "yellow")
 
 
-def _show_question(console: Console, item: SampleItem, position: str) -> None:
+def _show_question(
+    console: Console, item: SampleItem, position: str, *, show_expected: bool
+) -> None:
     console.rule(Text(position))
     _say(console, "Question", "bold cyan")
     _say(console, item.question)
-    _say(console, "\nExpected answer", "bold cyan")
-    _say(console, item.expected_answer)
+    if show_expected:  # only for correctness: groundedness is about the retrieved text
+        _say(console, "\nExpected answer", "bold cyan")
+        _say(console, item.expected_answer)
     _say(console, "\nThe agent's answer", "bold green")
     _say(console, item.answer + "\n")
 
@@ -88,12 +92,21 @@ def _show_context(console: Console, item: SampleItem) -> None:
 
 
 def _label_item(
-    console: Console, item: SampleItem, sample_id: str, position: str, ask: Callable[[str], str]
+    console: Console,
+    item: SampleItem,
+    sample_id: str,
+    position: str,
+    ask: Callable[[str], str],
+    *,
+    ask_correctness: bool,
 ) -> Label | Command:
-    _show_question(console, item, position)
-    correct = _ask(console, CORRECTNESS_PROMPT, ask)
-    if correct == "back" or correct == "quit":
-        return correct
+    _show_question(console, item, position, show_expected=ask_correctness)
+    correct: Answer | None = None
+    if ask_correctness:
+        first = _ask(console, CORRECTNESS_PROMPT, ask)
+        if first == "back" or first == "quit":
+            return first
+        correct = first
     grounded: Answer | None = None
     if item.labels_groundedness:
         _show_context(console, item)
@@ -129,7 +142,14 @@ def run_labeler(
     while index < len(items):
         item = items[index]
         position = f"answer {index + 1} of {len(items)}"
-        result = _label_item(console, item, sample_id, position, ask)
+        result = _label_item(
+            console,
+            item,
+            sample_id,
+            position,
+            ask,
+            ask_correctness="answer_correctness" in sample.metrics,
+        )
         if result == "quit":
             break
         if result == "back":

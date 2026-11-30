@@ -73,10 +73,16 @@ class SampleItem(BaseModel):
     run_id: str
     version_id: str
     repeat_idx: int
-    judge_scores: dict[Metric, float | None]
+    judge_scores: dict[Metric, float | None] = Field(default_factory=dict)
+    # How the stored answer was altered to make a likely-ungrounded one (ADR 0009); None: as stored.
+    corruption: str | None = None
+    # Samples without judge scores say so here; otherwise a judge score decides.
+    asks_groundedness: bool | None = None
 
     @property
     def labels_groundedness(self) -> bool:
+        if self.asks_groundedness is not None:
+            return self.asks_groundedness
         return self.judge_scores.get("groundedness") is not None
 
 
@@ -105,6 +111,9 @@ class Sample(BaseModel):
     run_ids: list[str]
     git_sha: str
     population: dict[Metric, Population]
+    # What the human is asked. A sample that asks one metric only holds no judge scores: they
+    # come from a scores file (agentgate/validation/rescore.py).
+    metrics: list[Metric] = Field(default_factory=lambda: list(METRICS))
     items: list[SampleItem]
 
 

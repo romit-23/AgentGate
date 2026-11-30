@@ -22,7 +22,7 @@ class Label(BaseModel):
 
     sample_id: str
     item_id: str
-    answer_correctness: Answer
+    answer_correctness: Answer | None = None  # None: the sample doesn't ask it
     groundedness: Answer | None = None  # None: the metric doesn't apply to this answer
     labeled_at: datetime
 
@@ -54,6 +54,8 @@ def read_labels(path: Path, sample_id: str, sample: Sample) -> dict[str, Label]:
         item = known.get(label.item_id)
         if item is None:
             raise ConfigError(f"{path}:{lineno}: unknown item {label.item_id!r}")
+        if (label.answer_correctness is not None) != ("answer_correctness" in sample.metrics):
+            raise ConfigError(f"{path}:{lineno}: correctness label doesn't fit the sample")
         if (label.groundedness is not None) != item.labels_groundedness:
             raise ConfigError(f"{path}:{lineno}: groundedness label doesn't fit the item")
         out[label.item_id] = label

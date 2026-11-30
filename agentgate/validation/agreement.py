@@ -135,11 +135,13 @@ class MetricAgreement(BaseModel):
     agreement: float | None
     kappa: float | None
     kappa_ci: tuple[float, float] | None
-    population_fail_share: float
+    population_fail_share: float | None
     weighted_agreement: float | None
     weighted_kappa: float | None
     sweep: dict[str, float | None]  # kappa at other judge thresholds
     disagreements: list[str]  # item ids
+    # Agreement on stored answers and on altered ones (ADR 0009), when the sample has both.
+    by_origin: dict[str, Table] = {}
     verdict: Verdict
 
 
@@ -181,8 +183,16 @@ def _metric(sample: Sample, labels: dict[str, Label], metric: Metric) -> MetricA
     threshold = sample.judge_pass_threshold
     table = tabulate(pairs, threshold)
     kappa = table.kappa
-    fail_share = sample.population[metric].fail_share
-    reweighted = weighted(table, fail_share)
+    population = sample.population.get(metric)  # none: the judge version hasn't scored one
+    fail_share = population.fail_share if population else None
+    reweighted = weighted(table, fail_share) if fail_share is not None else None
+    altered = {i.item_id for i in sample.items if i.corruption is not None}
+    by_origin = {}
+    if altered:
+        by_origin = {
+            "as stored": tabulate([p for p in pairs if p.item_id not in altered], threshold),
+            "altered": tabulate([p for p in pairs if p.item_id in altered], threshold),
+        }
     verdict: Verdict
     if len(pairs) < MIN_LABELS or kappa is None:
         verdict = "incomplete"
@@ -201,6 +211,7 @@ def _metric(sample: Sample, labels: dict[str, Label], metric: Metric) -> MetricA
         weighted_agreement=reweighted.agreement if reweighted else None,
         weighted_kappa=reweighted.kappa if reweighted else None,
         sweep={f"{t:.1f}": tabulate(pairs, t).kappa for t in SWEEP},
+        by_origin=by_origin,
         disagreements=[p.item_id for p in pairs if (p.judge >= threshold) != p.human],
         verdict=verdict,
     )
@@ -215,7 +226,7 @@ def validate(sample_id: str, sample: Sample, labels: dict[str, Label]) -> Valida
         run_ids=sample.run_ids,
         sample_size=len(sample.items),
         threshold=sample.judge_pass_threshold,
-        metrics=[_metric(sample, labels, m) for m in METRICS],
+        metrics=[_metric(sample, labels, m) for m in METRICS if m in sample.metrics],
     )
 
 
@@ -252,12 +263,20 @@ def render_markdown(report: ValidationReport, sample: Sample) -> str:
             f"| judge: pass | {t.both_pass:g} | {t.judge_pass_human_fail:g} |",
             f"| judge: fail | {t.judge_fail_human_pass:g} | {t.both_fail:g} |",
             "",
-            f"Re-weighted to the judge's population fail rate ({m.population_fail_share:.1%}): "
-            f"agreement {_pct(m.weighted_agreement)}, kappa {_num(m.weighted_kappa)}.",
             "Kappa at other judge thresholds: "
             + ", ".join(f"{k}: {_num(v)}" for k, v in m.sweep.items())
             + ".",
         ]
+        if m.population_fail_share is not None:
+            lines.append(
+                f"Re-weighted to the judge's population fail rate ({m.population_fail_share:.1%}): "
+                f"agreement {_pct(m.weighted_agreement)}, kappa {_num(m.weighted_kappa)}."
+            )
+        for origin, part in m.by_origin.items():
+            lines.append(
+                f"Answers {origin}: n={part.n:g}, agreement {_pct(part.agreement)}, "
+                f"kappa {_num(part.kappa)}."
+            )
         if m.missing:
             lines.append(f"Not labeled yet: {m.missing}.")
         if m.disagreements:
