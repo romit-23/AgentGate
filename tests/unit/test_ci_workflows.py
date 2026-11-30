@@ -115,16 +115,16 @@ def test_only_agent_changes_are_gated() -> None:
     assert "--no-changes" in publish["run"]
 
 
-def test_nightly_load_never_runs_on_pull_requests() -> None:
+def test_the_load_test_is_manual_only() -> None:
     raw: dict[Any, Any] = yaml.safe_load(
         (REPO / ".github/workflows/nightly-load.yml").read_text(encoding="utf-8")
     )
-    assert set(raw[True]) == {"schedule", "workflow_dispatch"}
+    assert set(raw[True]) == {"workflow_dispatch"}  # no schedule: no recurring cost
     assert raw["permissions"] == {"contents": "read"}
     assert raw["jobs"]["load"]["timeout-minutes"] <= 20
 
 
-def test_nightly_load_gives_the_model_key_only_to_the_steps_that_need_it() -> None:
+def test_the_load_test_gives_the_model_key_only_to_the_steps_that_need_it() -> None:
     wf = _load(".github/workflows/nightly-load.yml")
     assert "OPENAI_API_KEY" not in wf["jobs"]["load"]["env"]
     with_key = [

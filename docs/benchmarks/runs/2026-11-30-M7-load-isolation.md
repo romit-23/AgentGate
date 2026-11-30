@@ -32,4 +32,4 @@ All 6 (011, 015, 018, 021, 041, 042) have their canary in their stored history, 
 - Both turns together are only 100 requests, so p95 rests on about 5 requests.
 - Turn 1 is slower than turn 2 at the same concurrency. The cause was not investigated.
 - The cost is the agent's model spend. Every session also ran `search_kb` in turn 1 (49 of 50 in turn 2); those query embeddings are not in the figure.
-- 88% recall is close to the 80% floor. If a prompt change makes the agent refuse more often, nightly runs will turn inconclusive.
+- 88% recall is close to the 80% floor. If a prompt change makes the agent refuse more often, later runs will turn inconclusive.

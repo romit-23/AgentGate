@@ -175,4 +175,4 @@ RATE_LIMIT_PER_MINUTE=600 uv run uvicorn app.main:app --port 8000   # in another
 uv run agentgate load --sessions 50 --concurrency 25                # ~$0.25, asks first
 ```
 
-Exit codes of `load`: 0 pass, 1 a leak or too many errors, 2 inconclusive (a positive control failed) or configuration error. It also runs every night (`.github/workflows/nightly-load.yml`). Method and thresholds: [ADR 0008](docs/decisions/0008-trust-layer.md).
+Exit codes of `load`: 0 pass, 1 a leak or too many errors, 2 inconclusive (a positive control failed) or configuration error. It can also be started by hand in GitHub Actions (`.github/workflows/nightly-load.yml`; no schedule, so no recurring cost). Method and thresholds: [ADR 0008](docs/decisions/0008-trust-layer.md).

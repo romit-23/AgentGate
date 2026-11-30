@@ -22,7 +22,7 @@ The gate's quality metrics come from an LLM judge of the same vendor as the agen
 3. **A leak** is any other session's canary anywhere in a response body (answer, tool calls, context or error) or in a checkpoint of the wrong thread, inside the run or outside it.
 4. **Positive controls.** A test that can't see a canary would report 0 leaks. At least 80% of sessions must recall their own canary, and at least 95% of planted canaries must be found in their own checkpoints. Otherwise the verdict is `inconclusive`.
 5. **Failed requests are not retried;** an error rate over 5% fails the run. Latency covers completed turns.
-6. **Nightly and on demand, never on pull requests** (cost): a throwaway database, a per-run API key, and the model key only in the steps that call the model. About $0.20–0.30 a night, hard stop $1.
+6. **On demand only, never on pull requests** (cost): a throwaway database, a per-run API key, and the model key only in the steps that call the model. About $0.20 a run, hard stop $1. PRD 7.7 also asks for a nightly run; the owner chose manual-only on 2026-11-30 to avoid a recurring cost. The workflow file says how to add the schedule.
 
 ## Known limitations
 - The labeler built the agent and the golden set, so they aren't an independent rater. There is one rater, so human-human agreement is unknown.

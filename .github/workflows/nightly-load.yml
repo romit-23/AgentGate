@@ -1,22 +1,21 @@
-name: Nightly load
+name: Load test
 
-# Canary isolation and load test against the real agent API (PRD 7.7). Nightly and on demand, not on
-# pull requests: it calls the real model (about $0.20-0.30 a run, hard stop $1).
+# Canary isolation and load test against the real agent API (PRD 7.7). Manual only for now (owner's
+# choice, 2026-11-30: no recurring cost). It calls the real model: about $0.20 a run, hard stop $1.
+# For the nightly run PRD 7.7 describes, add `schedule: [{cron: "17 3 * * *"}]` below.
 on:
-  schedule:
-    - cron: "17 3 * * *"
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: nightly-load
+  group: load-test
   cancel-in-progress: false
 
 jobs:
   load:
-    # A scheduled run on a fork has no secrets and would only fail.
+    # A fork has no secrets, so a run there would only fail.
     if: ${{ github.repository == 'romit-23/AgentGate' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20

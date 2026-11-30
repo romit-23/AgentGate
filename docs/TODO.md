@@ -75,5 +75,6 @@ Resolved in M4: git refs are scored through worktrees (`--baseline/--candidate`)
 
 - **The load test's recall control is 88% against an 80% floor** (run 373d33fa): the agent sometimes refuses to repeat a "reference code". Try less secret-sounding wording ("ticket name") so the response check covers more sessions.
 - **Turn 1 is slower than turn 2 under load** (p50 9.1 s vs 5.2 s at 25 concurrent). Not investigated; the app pool is capped at 5 connections.
-- **Nightly load sends every run the same two messages.** Adding turns with real KB questions would exercise retrieval state too.
+- **PRD 7.7 asks for a nightly load run; the workflow is manual-only** (owner's choice, cost). Add the schedule when the budget allows.
+- **The load test sends every run the same two messages.** Adding turns with real KB questions would exercise retrieval state too.
 - **Store the judge's reasons for groundedness failures.** `faithfulness_include_reason` is off to save a call, so the reasons behind the judge-v1 calculator failures are unknown. Keep the per-claim verdicts, which are free.
