@@ -28,5 +28,6 @@ The gate's quality metrics come from an LLM judge of the same vendor as the agen
 - The labeler built the agent and the golden set, so they aren't an independent rater. There is one rater, so human-human agreement is unknown.
 - 35 answers give a wide κ interval. The re-weighted figures are approximate: with one answer per case, answers in the same judge class weren't equally likely to be drawn.
 - The sample pools eight runs (six agent version ids, one of them on a weaker model). That tests the judge, not one agent version.
+- The sample holds 1 out-of-KB answer (they have no groundedness score, and 33 of 35 must have one), so it says little about how well the judge grades refusals.
 - The canary search is exact (case-insensitive). A paraphrased, split or encoded leak would be missed.
 - The load test covers a single app process. Several instances would need the cross-process session locks listed in docs/TODO.md.
