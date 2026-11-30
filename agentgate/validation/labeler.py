@@ -26,10 +26,12 @@ KEYS: dict[str, Answer] = {"y": "yes", "n": "no", "u": "unsure"}
 Command = Literal["back", "quit"]
 COMMANDS: dict[str, Command] = {"b": "back", "q": "quit"}
 CORRECTNESS_PROMPT = "Is the answer CORRECT?"
-GROUNDEDNESS_PROMPT = "Is the answer GROUNDED in the retrieved text?"
+GROUNDEDNESS_PROMPT = "Is the answer GROUNDED in the retrieved text and tool results?"
 KEY_HELP = "y = yes, n = no, u = unsure, b = back one answer, q = save and quit"
 GROUNDEDNESS_RULES = (
-    "Yes if every factual claim in the answer is supported by the retrieved text.",
+    "Yes if every factual claim in the answer is supported by the retrieved text, or by what a "
+    "tool returned (for example: the email was sent).",
+    "Citation tags like [pricing-002] are not claims: ignore them.",
     "Arithmetic worked out from supported facts counts as supported.",
     "Look only at support: an answer can be wrong but grounded, or right but not grounded.",
 )

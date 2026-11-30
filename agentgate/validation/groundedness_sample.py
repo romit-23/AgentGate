@@ -78,6 +78,7 @@ def draw_groundedness_sample(
     cases: Sequence[Case],
     *,
     exclude: Collection[AnswerKey],
+    exclude_texts: Collection[tuple[str, str]] = (),  # (case, answer) pairs already labeled
     size: int,
     seed: int,
     judge_model: str,
@@ -86,7 +87,13 @@ def draw_groundedness_sample(
     """A seeded sample, at most one answer per case, with the alterations applied."""
     if size < MIN_GROUNDEDNESS_ANSWERS:
         raise ConfigError(f"the sample needs at least {MIN_GROUNDEDNESS_ANSWERS} answers")
-    usable = [a for a in answers if a.score("groundedness") is not None and key(a) not in exclude]
+    usable = [
+        a
+        for a in answers
+        if a.score("groundedness") is not None
+        and key(a) not in exclude
+        and (a.case_id, a.answer) not in exclude_texts
+    ]
     if not usable:
         raise ConfigError("the runs hold no fresh answers with a groundedness score")
     dataset_id, fingerprint = _check_comparable(usable)

@@ -87,15 +87,12 @@ def judge_sample(
         answers = asyncio.run(load_answers(settings.database_url.get_secret_value(), run))
         sha = git_sha(config_path.resolve().parent)
         if groundedness_only:
-            used = {
-                (i.run_id, i.case_id, i.repeat_idx)
-                for path in exclude or []
-                for i in read_sample(path)[1].items
-            }
+            earlier = [i for path in exclude or [] for i in read_sample(path)[1].items]
             sample = draw_groundedness_sample(
                 answers,
                 cases,
-                exclude=used,
+                exclude={(i.run_id, i.case_id, i.repeat_idx) for i in earlier},
+                exclude_texts={(i.case_id, i.answer) for i in earlier},
                 size=size,
                 seed=seed,
                 judge_model=cfg.judge.model,

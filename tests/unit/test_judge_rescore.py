@@ -122,6 +122,13 @@ def test_earlier_samples_answers_are_never_reused() -> None:
         _draw(answers, exclude={key(a) for a in answers})
 
 
+def test_an_answer_with_the_same_text_as_a_labeled_one_is_not_fresh() -> None:
+    answers = _answers()
+    labeled = {(a.case_id, a.answer) for a in answers if a.case_id <= "gold-008"}
+    sample = _draw(answers, exclude_texts=labeled)
+    assert all(i.case_id > "gold-008" for i in sample.items)
+
+
 def test_drawing_is_seeded() -> None:
     assert _draw() == _draw(list(reversed(_answers())))
     assert _draw() != _draw(seed=6)
