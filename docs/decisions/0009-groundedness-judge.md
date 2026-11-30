@@ -1,6 +1,6 @@
 # ADR 0009: Groundedness is warn-only, and how a new judge version is validated
 
-- **Status:** Accepted; `judge-v2`/`judge-v3` not adopted yet
+- **Status:** Accepted. Outcome (2026-11-30): `judge-v2` (κ 0.20) and `judge-v3` (κ 0.08) were both rejected on the development set under decision 5, so `judge-v1` stays pinned, groundedness stays `warn_only`, and the fresh sample is unused ([report](../benchmarks/runs/2026-11-30-M7-judge-v2-v3-development.md))
 - **Date:** 2026-11-30
 - **Refines:** ADR 0008 (judge validation), ADR 0004 (gate rules). `judge-v1` stays the pinned judge.
 
