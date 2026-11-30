@@ -22,6 +22,7 @@ from agentgate.adapters.base import AgentVersion
 from agentgate.config import ConfigError
 from agentgate.gate.data import CaseRow, RunData, StoredRun
 from agentgate.scorers.aggregate import CaseRunResult, RunMetrics
+from agentgate.validation.sample import StoredAnswer
 
 RunStatus = Literal["running", "completed", "failed", "budget_exceeded"]
 POOL_TIMEOUT_S = 5.0
@@ -170,6 +171,15 @@ FROM case_results
 WHERE run_id = %s
 ORDER BY case_id, repeat_idx
 """
+# Answers for judge validation: complete, full-dataset runs, infra errors left out.
+_LOAD_ANSWERS = """
+SELECT r.run_id, r.version_id, r.dataset_id, r.judge_fingerprint, c.case_id, c.repeat_idx,
+       c.metrics_json, c.trajectory_json ->> 'final_answer',
+       c.trajectory_json -> 'retrieved_context', c.trajectory_json -> 'tool_calls'
+FROM case_results c JOIN eval_runs r USING (run_id)
+WHERE r.run_id = %s AND r.status = 'completed' AND r.case_limit IS NULL AND NOT c.infra_error
+ORDER BY c.case_id, c.repeat_idx
+"""
 _INSERT_DECISION = """
 INSERT INTO gate_decisions (decision_id, baseline_run_id, candidate_run_id, baseline_ref,
                             candidate_ref, verdict, metric_deltas_json, reasons, flipped_cases,
@@ -295,6 +305,22 @@ class PostgresEvalStore:
             rows = await cur.fetchall()
         return RunData(run=_stored_run(head), rows=[_case_row(r) for r in rows])
 
+    async def load_answers(self, run_ids: list[str]) -> list[StoredAnswer]:
+        """The scored answers of complete runs, for judge validation."""
+        answers: list[StoredAnswer] = []
+        async with self.pool.connection(timeout=POOL_TIMEOUT_S) as conn:
+            for run_id in dict.fromkeys(run_ids):
+                try:
+                    uuid.UUID(run_id)
+                except ValueError:
+                    raise ConfigError(f"not a run id: {run_id!r} (use the full uuid)") from None
+                cur = await conn.execute(_LOAD_ANSWERS, (run_id,))
+                rows = await cur.fetchall()
+                if not rows:
+                    raise ConfigError(f"eval run {run_id} not found, incomplete, or limited")
+                answers.extend(_stored_answer(r) for r in rows)
+        return answers
+
     async def record_decision(self, record: DecisionRecord) -> None:
         async with self.pool.connection(timeout=POOL_TIMEOUT_S) as conn, conn.transaction():
             await conn.execute(
@@ -337,6 +363,21 @@ def _stored_run(row: tuple[Any, ...]) -> StoredRun:
         judge_cost_usd=float(row[12]),
         judge_error_rate=float(metrics.get("judge_error_rate") or 0.0),
         finished_at=finished.isoformat() if finished is not None else None,
+    )
+
+
+def _stored_answer(row: tuple[Any, ...]) -> StoredAnswer:
+    return StoredAnswer(
+        run_id=str(row[0]),
+        version_id=row[1],
+        dataset_id=row[2],
+        judge_fingerprint=row[3],
+        case_id=row[4],
+        repeat_idx=row[5],
+        metrics=row[6] or {},
+        answer=row[7] or "",
+        retrieved_context=row[8] or [],
+        tool_calls=row[9] or [],
     )
 
 
