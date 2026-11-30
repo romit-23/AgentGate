@@ -71,3 +71,8 @@ Resolved in M4: git refs are scored through worktrees (`--baseline/--candidate`)
 - **Fork PRs can't be gated.** A maintainer-triggered `workflow_dispatch` that gates a fork's SHA from a trusted checkout would cover them without `pull_request_target`.
 - **`kb/` edits in a PR are not gated** (both sides share the KB ingested from the base): see "Candidates that change the KB" above.
 
+## From Milestone 7 (trust layer, ADR 0008)
+
+- **The load test's recall control is 88% against an 80% floor** (run 373d33fa): the agent sometimes refuses to repeat a "reference code". Try less secret-sounding wording ("ticket name") so the response check covers more sessions.
+- **Turn 1 is slower than turn 2 under load** (p50 9.1 s vs 5.2 s at 25 concurrent). Not investigated; the app pool is capped at 5 connections.
+- **Nightly load sends every run the same two messages.** Adding turns with real KB questions would exercise retrieval state too.

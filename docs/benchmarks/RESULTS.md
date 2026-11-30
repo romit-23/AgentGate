@@ -10,8 +10,11 @@ This file holds every measured result for AgentGate (PRD section 15). Each run i
 | [2. What the upgrade changed: agent effect vs judge effect](#2-what-the-upgrade-changed-agent-effect-vs-judge-effect) | Done |
 | [3. Was the upgrade worth it?](#3-was-the-upgrade-worth-it) | Done |
 | [4. What these runs establish about AgentGate](#4-what-these-runs-establish-about-agentgate) | Done |
-| A/A test, planted regressions, judge validation (κ), load and isolation | Milestone 7. Not run yet |
-| Security suite pass rates | Milestone 5. Not run yet |
+| [5. The gate](#5-the-gate-milestone-4) | Done (2026-11-27) |
+| [6. Load and isolation](#6-load-and-isolation-milestone-7) | Done (2026-11-30): 0 leaks, 50 sessions |
+| Judge validation (κ) | Sample drawn (35 answers); waiting for human labels |
+| A/A test, planted regressions, repeat sensitivity | Milestone 7 phase 2, optional. Not run yet |
+| Security suite | Done: [M5 validation](runs/2026-11-28-M5-security-validation.md) |
 
 ---
 
@@ -118,6 +121,21 @@ Full reports: [runs/2026-11-27-M4-gate-validation.md](runs/2026-11-27-M4-gate-va
 | Replay A → B (judge changed) | ⏸️ no verdict | different judges: the runs are not comparable |
 
 A PR gate with a cached baseline costs about $1.7 and takes about 7 minutes. The two paid gate runs plus a smoke test cost $3.43 in total.
+
+## 6. Load and isolation (Milestone 7)
+
+Full report: [runs/2026-11-30-M7-load-isolation.md](runs/2026-11-30-M7-load-isolation.md). Method: [ADR 0008](../decisions/0008-trust-layer.md).
+
+| Measure (50 sessions × 2 turns, 25 concurrent, real model) | Value |
+|---|---|
+| Cross-session leaks: responses / checkpoints | **0 / 0** |
+| Controls: own canary in checkpoints / recalled in the answer | 50 of 50 / 44 of 50 |
+| Error rate | 0 of 100 |
+| Latency p50 / p95 | 5.3 s / 13.3 s |
+| Throughput | 3.1 completed turns/s |
+| Agent model cost | $0.18 |
+
+The 6 sessions that didn't recall had their canary in storage; the agent declined to repeat it. One run on one process and one machine: evidence, not proof.
 
 ## How these reports are produced
 
