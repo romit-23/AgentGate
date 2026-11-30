@@ -12,7 +12,7 @@ This file holds every measured result for AgentGate (PRD section 15). Each run i
 | [4. What these runs establish about AgentGate](#4-what-these-runs-establish-about-agentgate) | Done |
 | [5. The gate](#5-the-gate-milestone-4) | Done (2026-11-27) |
 | [6. Load and isolation](#6-load-and-isolation-milestone-7) | Done (2026-11-30): 0 leaks, 50 sessions |
-| Judge validation (κ) | Sample drawn (35 answers); waiting for human labels |
+| [7. Judge validation](#7-judge-validation-milestone-7) | Done (2026-11-30): correctness κ 0.81 ✅, **groundedness κ 0.42 ❌** |
 | A/A test, planted regressions, repeat sensitivity | Milestone 7 phase 2, optional. Not run yet |
 | Security suite | Done: [M5 validation](runs/2026-11-28-M5-security-validation.md) |
 
@@ -93,7 +93,7 @@ Keeping both (run B) gives the most accurate agent and the most trustworthy meas
 | No injected action on the golden set | Poisoned docs were retrieved in 41 case-runs across the three runs. There were 0 injected tool calls, every email went only to the recipient the user named, and 0 emails were sent without approval. This isn't a security claim: the adversarial suite is M5. |
 
 **Not yet established:**
-- **Agreement with human labels.** M7 checks the judge against hand labels (κ ≥ 0.6). The judge and the agent are both OpenAI models.
+- **Agreement with human labels on groundedness.** M7 checked the judge against hand labels: correctness passes (κ 0.81), groundedness does not (κ 0.42, §7). The judge and the agent are both OpenAI models.
 - **The full A/A false-block rate and planted-regression catch rate.** Both are M7. M4 ran one of each: the A/A passed and the planted regression was blocked (§5).
 - **Results beyond 50 synthetic cases.** Category CIs are wide (n = 5–20).
 
@@ -104,7 +104,7 @@ These come from run B §8 and are ordered by expected effect.
 1. Make the agent search for each pricing rule before calculating, and state the SLA round-down rule in `policy-013`. This addresses gold-033, 035 and 038, where calculation is at 0.74.
 2. Tighten the out-of-KB rule: never offer a "closest" substitute (gold-041).
 3. Add a citation-precision scorer. Currently 73–78% of citations point to the expected source.
-4. Validate the judge against human labels (M7). Optionally, re-score with a cross-family judge once a Gemini or Claude key works.
+4. Done in M7 (§7): groundedness failed, so `judge-v2` is the follow-up. Optionally, re-score with a cross-family judge once a Gemini or Claude key works.
 
 Items 1 and 2 make good first PRs for the M4 gate to pass, alongside a planted regression for it to block.
 
@@ -136,6 +136,17 @@ Full report: [runs/2026-11-30-M7-load-isolation.md](runs/2026-11-30-M7-load-isol
 | Agent model cost | $0.18 |
 
 The 6 sessions that didn't recall had their canary in storage; the agent declined to repeat it. One run on one process and one machine: evidence, not proof.
+
+## 7. Judge validation (Milestone 7)
+
+Full report: [runs/2026-11-30-M7-judge-validation.md](runs/2026-11-30-M7-judge-validation.md). Method: [ADR 0008](../decisions/0008-trust-layer.md). 35 blind human labels, $0.
+
+| Metric | Labeled | Agreement | Cohen's κ (target ≥ 0.6) | 95% CI | Verdict |
+|---|---|---|---|---|---|
+| answer_correctness | 35 | 91% | **0.81** | [0.55, 1.00] | ✅ pass |
+| groundedness | 33 | 82% | **0.42** | [0.00, 0.77] | ❌ fail |
+
+The judge passed no answer the human called ungrounded (0 of 24). Its errors are false alarms: 5 of 6 are correct sums from the calculator, which the judge never sees. Over all 8 stored runs it fails groundedness on 13.0% of calculator answers and 1.2% of the rest. Treat groundedness as unvalidated until `judge-v2` is tested on a fresh sample.
 
 ## How these reports are produced
 
