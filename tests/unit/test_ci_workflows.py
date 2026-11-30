@@ -37,6 +37,7 @@ def test_no_expressions_inside_run_scripts() -> None:
         "action/action.yml",
         ".github/workflows/ci.yml",
         ".github/workflows/agentgate.yml",
+        ".github/workflows/nightly-load.yml",
     ):
         for step in _steps(path):
             if "run" in step:
@@ -112,3 +113,31 @@ def test_only_agent_changes_are_gated() -> None:
     assert "steps.changes.outputs.changed == 'true'" in gate["if"]
     publish = steps[-1]
     assert "--no-changes" in publish["run"]
+
+
+def test_nightly_load_never_runs_on_pull_requests() -> None:
+    raw: dict[Any, Any] = yaml.safe_load(
+        (REPO / ".github/workflows/nightly-load.yml").read_text(encoding="utf-8")
+    )
+    assert set(raw[True]) == {"schedule", "workflow_dispatch"}
+    assert raw["permissions"] == {"contents": "read"}
+    assert raw["jobs"]["load"]["timeout-minutes"] <= 20
+
+
+def test_nightly_load_gives_the_model_key_only_to_the_steps_that_need_it() -> None:
+    wf = _load(".github/workflows/nightly-load.yml")
+    assert "OPENAI_API_KEY" not in wf["jobs"]["load"]["env"]
+    with_key = [
+        s["name"]
+        for s in _steps(".github/workflows/nightly-load.yml")
+        if "OPENAI_API_KEY" in s.get("env", {})
+    ]
+    assert with_key == ["Migrate and ingest the knowledge base", "Start the API"]
+    # Scans the same database the API writes to, and lifts the 20/min default for 100 requests.
+    assert int(wf["jobs"]["load"]["env"]["RATE_LIMIT_PER_MINUTE"]) >= 100
+    load = next(
+        s
+        for s in _steps(".github/workflows/nightly-load.yml")
+        if "agentgate load" in s.get("run", "")
+    )
+    assert "--sessions 50 --concurrency 25 --yes" in load["run"]
