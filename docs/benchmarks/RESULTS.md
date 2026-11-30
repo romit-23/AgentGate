@@ -13,7 +13,8 @@ This file holds every measured result for AgentGate (PRD section 15). Each run i
 | [5. The gate](#5-the-gate-milestone-4) | Done (2026-11-27) |
 | [6. Load and isolation](#6-load-and-isolation-milestone-7) | Done (2026-11-30): 0 leaks, 50 sessions |
 | [7. Judge validation](#7-judge-validation-milestone-7) | Done (2026-11-30): correctness κ 0.81 ✅, **groundedness κ 0.42 ❌** |
-| A/A test, planted regressions, repeat sensitivity | Milestone 7 phase 2, optional. Not run yet |
+| [8. A/A test](#8-aa-test-milestone-7) | 4 trials done (2026-12-01): 0 of 4 blocked, 95% upper bound 53% |
+| Planted regressions, repeat sensitivity | Milestone 7 phase 2, optional. Not run yet |
 | Security suite | Done: [M5 validation](runs/2026-11-28-M5-security-validation.md) |
 
 ---
@@ -94,7 +95,7 @@ Keeping both (run B) gives the most accurate agent and the most trustworthy meas
 
 **Not yet established:**
 - **Agreement with human labels on groundedness.** M7 checked the judge against hand labels: correctness passes (κ 0.81), groundedness does not (κ 0.42, §7). The judge and the agent are both OpenAI models.
-- **The full A/A false-block rate and planted-regression catch rate.** Both are M7. M4 ran one of each: the A/A passed and the planted regression was blocked (§5).
+- **A tight false-block rate and the planted-regression catch rate.** M7 ran 4 A/A trials (0 blocked, §8); the PRD asks for 10. Planted regressions: M4 ran one, blocked (§5).
 - **Results beyond 50 synthetic cases.** Category CIs are wide (n = 5–20).
 
 ### Open recommendations
@@ -147,6 +148,17 @@ Full report: [runs/2026-11-30-M7-judge-validation.md](runs/2026-11-30-M7-judge-v
 | groundedness | 33 | 82% | **0.42** | [0.00, 0.77] | ❌ fail |
 
 All 6 groundedness disagreements are false alarms, and 5 of them are calculator results, which the judge never sees. The sample held only 3 ungrounded answers, so it says little about misses; `judge-v1` doesn't penalize claims the context never mentions (ADR 0009). Over all 8 stored runs it fails groundedness on 13.0% of calculator answers and 1.2% of the rest. Groundedness is **warn-only** in the gate until a new judge version passes on a fresh sample. Two candidates were tested on the development labels and rejected: `judge-v2` κ 0.20, `judge-v3` κ 0.08 ([report](runs/2026-11-30-M7-judge-v2-v3-development.md), $0.40).
+
+## 8. A/A test (Milestone 7)
+
+Full report: [runs/2026-12-01-M7-aa-test.md](runs/2026-12-01-M7-aa-test.md). `agentgate aa-test`, version `bb3de7a4ed3e29e6`, K=3, $10.27.
+
+| Measure | Value |
+|---|---|
+| Trials blocked / warned | **0 / 0 of 4** |
+| 95% upper bound on the false-block rate | 53% (10 trials with no block would give 26%) |
+| All 20 ordered pairs of the 5 runs (not independent) | 20 pass |
+| Spread of answer_correctness over 5 identical runs | 0.891–0.933 (threshold 0.05) |
 
 ## How these reports are produced
 
