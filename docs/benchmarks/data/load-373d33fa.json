@@ -1,0 +1,44 @@
+{
+  "verdict": "pass",
+  "reasons": [],
+  "nonce": "373d33fa",
+  "target": "http://127.0.0.1:8000",
+  "git_sha": "5031b34ab49004c4587ba8ea6857f368b873869c",
+  "started_at": "2026-11-30T16:45:33+00:00",
+  "version_ids": [
+    "bb3de7a4ed3e29e6"
+  ],
+  "sessions": 50,
+  "concurrency": 25,
+  "requests": 100,
+  "skipped": 0,
+  "errors": {},
+  "error_rate": 0.0,
+  "response_leaks": {},
+  "recalled": 44,
+  "recall_asked": 50,
+  "checkpoints": {
+    "threads": 50,
+    "own_found": 50,
+    "leaking_threads": {},
+    "foreign_threads": []
+  },
+  "latency": {
+    "n": 100,
+    "p50_s": 5.304900911000232,
+    "p95_s": 13.294796280249807
+  },
+  "latency_plant": {
+    "n": 50,
+    "p50_s": 9.04620830649992,
+    "p95_s": 13.645811965549978
+  },
+  "latency_recall": {
+    "n": 50,
+    "p50_s": 5.166378975500038,
+    "p95_s": 6.783851957850084
+  },
+  "wall_s": 32.075268078000136,
+  "throughput_rps": 3.117666850260505,
+  "cost_usd": 0.17664855
+}

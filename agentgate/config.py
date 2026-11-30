@@ -86,6 +86,15 @@ class GateRule(_Strict):
     max_regression: float | None = Field(default=None, ge=0)
     max_relative_increase: float | None = Field(default=None, ge=0)
     block_on_any_critical_failure: bool = False
+    # Report a significant regression as a warning instead of blocking: for a metric whose
+    # measurement isn't validated (ADR 0009).
+    warn_only: bool = False
+
+    @model_validator(mode="after")
+    def _critical_failures_block(self) -> GateRule:
+        if self.warn_only and self.block_on_any_critical_failure:
+            raise ValueError("warn_only cannot be combined with block_on_any_critical_failure")
+        return self
 
     @model_validator(mode="after")
     def _has_a_threshold(self) -> GateRule:

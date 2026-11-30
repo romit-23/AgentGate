@@ -10,6 +10,8 @@
   Gate exit codes: 0 pass (warnings included), 1 block, 2 no verdict or configuration error.
 - `agentgate ci-publish`: in CI, post the gate's report as ONE PR comment and an `AgentGate`
   check run (ADR 0007). Exit 1 on block (or warn with --fail-on-warn) or if posting failed.
+- `agentgate judge-sample | judge-label | judge-validate`: check the judge against human labels.
+- `agentgate load`: canary isolation and load test against a running agent API.
 - `agentgate _score` (hidden): the worker that scores one version for the gate.
 """
 
@@ -52,6 +54,7 @@ from agentgate.gate.orchestrate import (  # noqa: E402
     subprocess_worker,
 )
 from agentgate.gate.versions import materialize  # noqa: E402
+from agentgate.load import commands as load_commands  # noqa: E402
 from agentgate.provenance import git_sha, read_dataset  # noqa: E402
 from agentgate.reporters.json_report import GateReport, render_json  # noqa: E402
 from agentgate.reporters.markdown import render_markdown  # noqa: E402
@@ -72,10 +75,13 @@ from agentgate.store import (  # noqa: E402
     ensure_schema,
     open_store,
 )
+from agentgate.validation import commands as validation_commands  # noqa: E402
 
 app = typer.Typer(
     add_completion=False, no_args_is_help=True, help="AgentGate: release gate for LLM agents."
 )
+validation_commands.register(app)
+load_commands.register(app)
 
 
 @app.callback()

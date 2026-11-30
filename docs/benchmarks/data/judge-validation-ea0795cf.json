@@ -1,0 +1,94 @@
+{
+  "sample_id": "ea0795cf0727f1aed4401724bba1846d4f931b0ff25c7f1474f4f5aaf83cbb18",
+  "judge_model": "openai/gpt-5.2",
+  "judge_fingerprint": "6df7258fc3ff405d",
+  "dataset_id": "849908c4ca7e19feda8a1d0213762851e73490862b07179289c7c52a8e71f191",
+  "run_ids": [
+    "13859f54-7081-47f3-a21e-ea50b90bca80",
+    "3dcf42e4-1016-416f-ba2a-7e23e10cf5cd",
+    "50bff75e-7a67-47c8-976b-39c631154ad9",
+    "6cac1b6b-9323-40dd-b15a-87b3e6b27258",
+    "bf60238c-91ab-475f-a52b-05a4d036af65",
+    "d8929da9-b462-4f21-934e-74900fa5fa34",
+    "ebc985c0-0099-4b36-9f8f-67cbb311ed18",
+    "f025ec0d-85da-4e00-8807-9aa47e741ef8"
+  ],
+  "sample_size": 35,
+  "threshold": 0.7,
+  "target": 0.6,
+  "metrics": [
+    {
+      "metric": "answer_correctness",
+      "labeled": 35,
+      "unsure": 0,
+      "missing": 0,
+      "table": {
+        "both_pass": 22.0,
+        "judge_pass_human_fail": 1.0,
+        "judge_fail_human_pass": 2.0,
+        "both_fail": 10.0
+      },
+      "agreement": 0.9142857142857143,
+      "kappa": 0.8059149722735673,
+      "kappa_ci": [
+        0.5531914893617021,
+        1.0
+      ],
+      "population_fail_share": 0.08916666666666667,
+      "weighted_agreement": 0.9455374396135265,
+      "weighted_kappa": 0.7019999769811859,
+      "sweep": {
+        "0.5": 0.7961165048543689,
+        "0.6": 0.7961165048543689,
+        "0.7": 0.8059149722735673,
+        "0.8": 0.8736462093862816,
+        "0.9": 0.7586206896551724,
+        "1.0": 0.6042003231017772
+      },
+      "disagreements": [
+        "a03",
+        "a09",
+        "a32"
+      ],
+      "verdict": "pass"
+    },
+    {
+      "metric": "groundedness",
+      "labeled": 33,
+      "unsure": 0,
+      "missing": 0,
+      "table": {
+        "both_pass": 24.0,
+        "judge_pass_human_fail": 0.0,
+        "judge_fail_human_pass": 6.0,
+        "both_fail": 3.0
+      },
+      "agreement": 0.8181818181818182,
+      "kappa": 0.42105263157894746,
+      "kappa_ci": [
+        0.0,
+        0.7659574468085109
+      ],
+      "population_fail_share": 0.038883349950149554,
+      "weighted_agreement": 0.9740777666999003,
+      "weighted_kappa": 0.49008642602948654,
+      "sweep": {
+        "0.5": 0.36781609195402276,
+        "0.6": 0.47619047619047633,
+        "0.7": 0.42105263157894746,
+        "0.8": 0.42105263157894746,
+        "0.9": 0.42105263157894746,
+        "1.0": 0.42105263157894746
+      },
+      "disagreements": [
+        "a08",
+        "a15",
+        "a22",
+        "a24",
+        "a31",
+        "a34"
+      ],
+      "verdict": "fail"
+    }
+  ]
+}

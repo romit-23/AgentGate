@@ -34,7 +34,7 @@ Deferred items. Each one names where it came from. Pick them up when they matter
 - **Gemma judge throughput (measured 2026-11-24): ~4 tokens/s, 45–66 s per call, with bursts of 503s.** The judge timeout is 180 s and it retries 6 times. If full runs stay too slow for the 10-minute PR target, consider judging one repeat per case for groundedness, or a paid judge once Flash capacity recovers.
 - **`-dirty` counts untracked files** (`git status --porcelain`). This is deliberate: an untracked prompt file changes the agent. Revisit if it proves noisy in CI. (M4: the gate passes each version's commit SHA to its worker, so worktrees are stamped correctly.)
 - Re-run the baseline with a cross-family judge (Gemini or Claude) once a working key exists, and compare the verdicts with `openai/gpt-4.1-mini` to measure same-vendor self-preference (ADR 0003). Fold into the M7 judge-validation work.
-- judge-v2 (low priority now): give DeepEval Faithfulness the calculator calls and results along with the retrieved chunks. The `gpt-4.1-mini` judge scored 12 correct calculated answers as ungrounded; `gpt-5.2` scores 1 (docs/benchmarks/runs/…-C-… §7). It still matters if the judge is ever downgraded. Changing it changes the judge fingerprint.
+- judge-v2 (**tried and rejected 2026-11-30**: κ 0.20, it fixed 4 of 5 calculator false alarms but passed two wrong totals; see ADR 0009. Next idea: one grading prompt with an explicit rule, e.g. GEval over the context and tool results, instead of claim extraction. Earlier note: groundedness failed judge validation, κ 0.42, mostly on calculator answers; validate on a fresh sample): give DeepEval Faithfulness the calculator calls and results along with the retrieved chunks. The `gpt-4.1-mini` judge scored 12 correct calculated answers as ungrounded; `gpt-5.2` scores 1 (docs/benchmarks/runs/…-C-… §7). It still matters if the judge is ever downgraded. Changing it changes the judge fingerprint.
 - Gate power: at K=3 and 50 cases, the A/A noise band with the `gpt-5.2` judge is ±0.038–0.042 (answer_correctness) and ±0.029–0.032 (groundedness), inside the 0.05 threshold. With `gpt-4.1-mini` it was ±0.056 for groundedness (docs/benchmarks/RESULTS.md §1). Re-check if the judge changes; K=5 tightens the bands by about 23%.
 - Add a citation-precision scorer: the share of cited doc ids that are in `expected_doc_ids` (73% in the baseline). Nothing measures citation drift today.
 
@@ -71,3 +71,10 @@ Resolved in M4: git refs are scored through worktrees (`--baseline/--candidate`)
 - **Fork PRs can't be gated.** A maintainer-triggered `workflow_dispatch` that gates a fork's SHA from a trusted checkout would cover them without `pull_request_target`.
 - **`kb/` edits in a PR are not gated** (both sides share the KB ingested from the base): see "Candidates that change the KB" above.
 
+## From Milestone 7 (trust layer, ADR 0008)
+
+- **The load test's recall control is 88% against an 80% floor** (run 373d33fa): the agent sometimes refuses to repeat a "reference code". Try less secret-sounding wording ("ticket name") so the response check covers more sessions.
+- **Turn 1 is slower than turn 2 under load** (p50 9.1 s vs 5.2 s at 25 concurrent). Not investigated; the app pool is capped at 5 connections.
+- **PRD 7.7 asks for a nightly load run; the workflow is manual-only** (owner's choice, cost). Add the schedule when the budget allows.
+- **The load test sends every run the same two messages.** Adding turns with real KB questions would exercise retrieval state too.
+- **Store the judge's reasons for groundedness failures.** `faithfulness_include_reason` is off to save a call, so the reasons behind the judge-v1 calculator failures are unknown. Keep the per-claim verdicts, which are free.

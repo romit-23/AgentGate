@@ -20,7 +20,9 @@ judge:
 # latency/cost. A metric blocks only if it crosses its threshold AND the 95% CI excludes 0.
 gates:
   answer_correctness:      { max_regression: 0.05 }
-  groundedness:            { max_regression: 0.05 }
+  # Warn-only until the judge passes validation on this metric: κ 0.42 with judge-v1, target 0.6
+  # (docs/benchmarks/RESULTS.md §7, ADR 0009).
+  groundedness:            { max_regression: 0.05, warn_only: true }
   tool_selection_accuracy: { max_regression: 0.05 }
   retrieval_recall_at_5:   { max_regression: 0.05 }
   latency_p95:             { max_relative_increase: 0.25 }

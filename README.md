@@ -76,7 +76,7 @@ uv run agentgate run --baseline main --candidate main \
 uv run agentgate compare --baseline-run <uuid> --candidate-run <uuid>   # replay on stored runs, $0
 ```
 
-The gate scores both versions on the golden dataset (K repeats each) and compares them case by case with a seeded paired bootstrap (10,000 resamples). Each version runs in its own worker process from a git worktree. A metric **blocks** only if it is worse than its threshold in `agentgate.yaml` *and* its 95% CI excludes 0. It **warns** (the gate still passes) if it crosses the threshold but isn't significant. Latency p95 and cost per success use relative thresholds (+25%, +20%) with the same rule.
+The gate scores both versions on the golden dataset (K repeats each) and compares them case by case with a seeded paired bootstrap (10,000 resamples). Each version runs in its own worker process from a git worktree. A metric **blocks** only if it is worse than its threshold in `agentgate.yaml` *and* its 95% CI excludes 0. `groundedness` is currently `warn_only` (its judge isn't validated, [ADR 0009](docs/decisions/0009-groundedness-judge.md)), so it never blocks. A metric **warns** (the gate still passes) if it crosses the threshold but isn't significant. Latency p95 and cost per success use relative thresholds (+25%, +20%) with the same rule.
 
 - **Hard rules:** an infra-error or judge-error rate above 5% on either side gives no verdict (provider noise is neutral). Agent failures (step or token limit) above 5% on the candidate block.
 - **Cost:** the baseline is reused from a stored run when one matches (version, dataset hash, judge, repeats; complete runs only), so a typical PR costs about $1.71. Each version scored is estimated first and capped at `budget.max_usd_per_gate_run`. An estimate over the cap stops with "budget exceeded, no verdict" before any spend.
@@ -155,3 +155,24 @@ In this repository the workflow uses the local copy (`uses: ./action`) after che
 - **Dependencies come from the base.** A PR that adds a package to the agent gets no verdict until the dependency is on the base branch.
 - Make **AgentGate** a required check under Settings → Branches to enforce the gate. A neutral (no verdict) check doesn't block merging.
 - Design: [ADR 0007](docs/decisions/0007-ci-integration.md).
+
+## Trust layer (Milestone 7)
+
+**Is the judge right?** Compare it with a human on stored answers ($0, no model calls):
+
+```bash
+uv run agentgate judge-sample --run <uuid> [--run <uuid> ...]   # once: draws 35 answers, blind
+uv run agentgate judge-label                                    # y/n/unsure, resumable
+uv run agentgate judge-validate                                 # agreement and Cohen's kappa
+```
+
+The labels must come from a person. The sample over-represents answers the judge failed, and `judge-label` never shows the judge's scores. Exit codes of `judge-validate`: 0 both metrics reach κ ≥ 0.6, 1 one doesn't, 2 incomplete (fewer than 30 labels on a metric).
+
+**Do concurrent sessions stay isolated?** Each session plants a random canary, then asks for it back while all the others are stored. Any other session's canary in a response or checkpoint is a leak:
+
+```bash
+RATE_LIMIT_PER_MINUTE=600 uv run uvicorn app.main:app --port 8000   # in another terminal
+uv run agentgate load --sessions 50 --concurrency 25                # ~$0.25, asks first
+```
+
+Exit codes of `load`: 0 pass, 1 a leak or too many errors, 2 inconclusive (a positive control failed) or configuration error. It can also be started by hand in GitHub Actions (`.github/workflows/nightly-load.yml`; no schedule, so no recurring cost). Method and thresholds: [ADR 0008](docs/decisions/0008-trust-layer.md).

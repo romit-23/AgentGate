@@ -18,7 +18,7 @@ import hashlib  # noqa: E402
 import logging  # noqa: E402
 import random  # noqa: E402
 import warnings  # noqa: E402
-from collections.abc import Awaitable, Callable  # noqa: E402
+from collections.abc import Awaitable, Callable, Collection  # noqa: E402
 from typing import Any, Protocol  # noqa: E402
 
 import litellm  # noqa: E402
@@ -182,6 +182,23 @@ class JudgeLLM(DeepEvalBaseLLM):  # type: ignore[no-untyped-call]
                 self._cost_warned = True
 
 
+def tool_evidence(t: Trajectory, shown_args: Collection[str]) -> list[str]:
+    """What the non-retrieval tools returned, as one document for Faithfulness (or none).
+
+    Retrieval calls are left out: their text is already in `retrieved_context`.
+    """
+    lines = []
+    for call in t.tool_calls:
+        if call.doc_ids or not call.output_preview:
+            continue
+        args = ""
+        if call.name in shown_args:
+            args = " with " + ", ".join(f"{k} = {v}" for k, v in sorted(call.args.items()))
+        outcome = "returned" if call.status == "ok" else f"ended with status {call.status}:"
+        lines.append(f"The tool {call.name} was called{args} and {outcome} {call.output_preview}")
+    return ["Tool results of this conversation:\n" + "\n".join(lines)] if lines else []
+
+
 class DeepEvalJudge:
     """Scores one trajectory at a time. Metric objects are stateful, so each call builds its own."""
 
@@ -233,10 +250,15 @@ class DeepEvalJudge:
             model=self._llm,
             include_reason=self._prompts.faithfulness_include_reason,
             truths_extraction_limit=self._prompts.faithfulness_truths_limit,
+            penalize_ambiguous_claims=self._prompts.faithfulness_penalize_unsupported,
             async_mode=True,
         )
+        context = list(t.retrieved_context)
+        if self._prompts.faithfulness_tool_results:
+            # First: truths are extracted up to a limit, in reading order.
+            context = tool_evidence(t, self._prompts.faithfulness_shown_args) + context
         test_case = LLMTestCase(
-            input=case.input, actual_output=t.final_answer, retrieval_context=t.retrieved_context
+            input=case.input, actual_output=t.final_answer, retrieval_context=context
         )
         return await self._measure(metric, test_case)
 

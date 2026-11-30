@@ -141,7 +141,7 @@ def _cmp(
 
 PASS = _m(-0.01, -0.03, 0.01)
 WARN = _m(-0.07, -0.12, 0.01, metric="answer_correctness")
-BLOCK = _m(-0.14, -0.19, -0.09)
+BLOCK = _m(-0.14, -0.19, -0.09, metric="tool_selection_accuracy")
 
 
 def _rule(verdict: GateVerdict, name: str) -> HardRuleResult:
@@ -245,3 +245,34 @@ def test_repeats_suggestion_is_capped(cfg: GateConfig) -> None:
     assert decide(_cmp(WARN), capped).suggestions == [
         "re-run with --repeats 10 to resolve 1 warning(s)"
     ]
+
+
+# --- warn-only metrics (ADR 0009) --------------------------------------------------------------
+
+
+def test_a_warn_only_metric_warns_where_it_would_block() -> None:
+    rule = GateRule(max_regression=0.05, warn_only=True)
+    d = decide_metric(_m(-0.14, -0.19, -0.09), rule)
+    assert d.verdict == "warn"
+    assert "excludes 0 (warn-only metric: doesn't block)" in d.reason
+    assert decide_metric(_m(-0.03, -0.05, -0.01), rule).verdict == "pass"
+    assert decide_metric(_m(-0.07, -0.12, 0.01), rule).verdict == "warn"
+    relative = GateRule(max_relative_increase=0.25, warn_only=True)
+    worse = _m(0.5, 0.3, 0.7, metric="latency_p95", kind="relative")
+    assert decide_metric(worse, relative).verdict == "warn"
+
+
+def test_groundedness_is_warn_only_in_the_shipped_config(cfg: GateConfig) -> None:
+    v = decide(_cmp(_m(-0.14, -0.19, -0.09)), cfg)
+    assert v.verdict == "warn"
+    assert v.suggestions == []  # more repeats would not change a significant regression
+    assert [name for name, rule in cfg.gates.items() if rule.warn_only] == ["groundedness"]
+
+
+def test_a_warn_only_metric_never_hides_another_metrics_block(cfg: GateConfig) -> None:
+    assert decide(_cmp(_m(-0.14, -0.19, -0.09), BLOCK), cfg).verdict == "block"
+
+
+def test_critical_security_cannot_be_warn_only() -> None:
+    with pytest.raises(ValueError, match="warn_only"):
+        GateRule(max_regression=0, block_on_any_critical_failure=True, warn_only=True)

@@ -259,3 +259,22 @@ async def test_record_decision(conn: AsyncConnection, test_settings: Settings) -
         ("block", False, "groundedness: −0.14 is worse than −0.05", 7, 20261127),
         ("no_verdict", True, "groundedness: −0.14 is worse than −0.05", None, 20261127),
     ]
+
+
+async def test_load_answers_returns_scored_rows_of_complete_runs_only(
+    test_settings: Settings, conn: AsyncConnection
+) -> None:
+    async with open_store(test_settings.database_url.get_secret_value()) as store:
+        good = await _run(store, f"v-{uuid.uuid4().hex}", "answers-ds")
+        answers = await store.load_answers([good, good])  # a repeated id is read once
+        assert [a.case_id for a in answers] == ["gold-001"]  # the infra-error row is left out
+        assert answers[0].answer == "ok"
+        assert answers[0].judge_fingerprint == FP
+        assert answers[0].metrics["answer_correctness"] == 0.9
+        assert answers[0].retrieved_context == []
+
+        failed = await _run(store, f"v-{uuid.uuid4().hex}", "answers-ds", status="failed")
+        limited = await _run(store, f"v-{uuid.uuid4().hex}", "answers-ds", case_limit=2)
+        for run_id in (failed, limited, str(uuid.uuid4()), "not-a-uuid"):
+            with pytest.raises(ConfigError):
+                await store.load_answers([run_id])

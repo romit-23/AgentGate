@@ -14,6 +14,8 @@ class GateSettings(BaseSettings):
     gemini_api_key: SecretStr | None = None
     openai_api_key: SecretStr | None = None
     anthropic_api_key: SecretStr | None = None
+    # The agent API's key, sent by `agentgate load` (X-API-Key).
+    agentgate_api_key: SecretStr | None = None
     # Optional cross-checks against agentgate.yaml (the yaml is the source of truth).
     judge_model: str | None = None
     judge_version: str | None = None

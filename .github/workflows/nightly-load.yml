@@ -1,0 +1,83 @@
+name: Load test
+
+# Canary isolation and load test against the real agent API (PRD 7.7). Manual only for now (owner's
+# choice, 2026-11-30: no recurring cost). It calls the real model: about $0.20 a run, hard stop $1.
+# For the nightly run PRD 7.7 describes, add `schedule: [{cron: "17 3 * * *"}]` below.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: load-test
+  cancel-in-progress: false
+
+jobs:
+  load:
+    # A fork has no secrets, so a run there would only fail.
+    if: ${{ github.repository == 'romit-23/AgentGate' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      # A throwaway database: the run's sessions never mix with a real one.
+      db:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: agentgate
+          POSTGRES_PASSWORD: agentgate   # throwaway CI database
+          POSTGRES_DB: agentgate
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U agentgate -d agentgate"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+    env:
+      DATABASE_URL: postgresql://agentgate:agentgate@localhost:5432/agentgate
+      RATE_LIMIT_PER_MINUTE: "600"   # 100 requests from one address; the default is 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+      - run: uv sync --frozen
+      - name: Create a key for this run's API
+        run: |
+          key="$(openssl rand -hex 24)"
+          echo "::add-mask::$key"
+          echo "AGENTGATE_API_KEY=$key" >> "$GITHUB_ENV"
+      - name: Migrate and ingest the knowledge base
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: |
+          make migrate
+          make ingest
+      - name: Start the API
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: |
+          nohup uv run uvicorn app.main:app --host 127.0.0.1 --port 8000 > api.log 2>&1 &
+          for _ in $(seq 1 30); do
+            curl -fsS http://127.0.0.1:8000/health > /dev/null 2>&1 && exit 0
+            sleep 2
+          done
+          echo "the API did not become healthy" >&2
+          tail -n 50 api.log >&2
+          exit 1
+      - name: Load and isolation test
+        run: |
+          uv run agentgate load --sessions 50 --concurrency 25 --yes \
+            --report-md load-report.md --report-json load-report.json
+      - name: Job summary
+        if: ${{ !cancelled() }}
+        run: |
+          if [ -f load-report.md ]; then cat load-report.md >> "$GITHUB_STEP_SUMMARY"; fi
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: load-report
+          path: |
+            load-report.md
+            load-report.json
+            api.log
+          if-no-files-found: ignore
+          retention-days: 30

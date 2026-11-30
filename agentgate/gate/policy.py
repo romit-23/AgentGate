@@ -5,6 +5,7 @@ Per metric (threshold t from agentgate.yaml, always a positive "allowed" amount)
   the CI includes 0; otherwise pass.
 - relative (latency_p95, cost_per_success): BLOCK if the change > +t and the CI's lower bound is
   > 0; WARN if the change > +t but the CI includes 0; otherwise pass.
+- A `warn_only` rule turns a BLOCK into a WARN (its metric isn't validated, ADR 0009).
 - No CI (too few cases, or undefined): skipped. A skipped metric never blocks.
 A change exactly at the threshold passes.
 
@@ -107,6 +108,12 @@ def _ci(low: float, high: float, percent: bool) -> str:
     return f"[{signed(low, percent=percent)}, {signed(high, percent=percent)}]"
 
 
+def _significant(c: MetricComparison) -> bool:
+    if c.ci_low is None or c.ci_high is None:
+        return False
+    return c.ci_low > 0 if c.kind == "relative" else c.ci_high < 0
+
+
 def decide_metric(c: MetricComparison, rule: GateRule) -> MetricDecision:
     if c.delta is None or c.ci_low is None or c.ci_high is None:
         return MetricDecision(comparison=c, verdict="skipped", reason=c.note or "not measured")
@@ -114,21 +121,22 @@ def decide_metric(c: MetricComparison, rule: GateRule) -> MetricDecision:
     if relative:
         t = rule.max_relative_increase
         crossed = t is not None and c.delta > t + EPS
-        significant = c.ci_low > 0
         limit = f"+{(t or 0) * 100:.0f}%"
         word = "is over"
     else:
         t = rule.max_regression
         crossed = t is not None and c.delta < -t - EPS
-        significant = c.ci_high < 0
         limit = f"{MINUS}{t or 0:.2f}"
         word = "is worse than"
     if not crossed:
         return MetricDecision(comparison=c, verdict="pass", reason="within threshold")
     delta = signed(c.delta, percent=relative)
     ci = _ci(c.ci_low, c.ci_high, relative)
-    if significant:
+    if _significant(c):
         reason = f"{delta} {word} {limit} and the 95% CI {ci} excludes 0"
+        if rule.warn_only:
+            reason += " (warn-only metric: doesn't block)"
+            return MetricDecision(comparison=c, verdict="warn", reason=reason)
         return MetricDecision(comparison=c, verdict="block", reason=reason)
     reason = f"{delta} {word} {limit} but not significant (95% CI {ci} includes 0)"
     return MetricDecision(comparison=c, verdict="warn", reason=reason)
@@ -260,7 +268,8 @@ def decide(
     else:
         verdict = "pass"
 
-    warnings = sum(1 for m in metrics if m.verdict == "warn")
+    # A significant regression of a warn-only metric isn't resolved by more repeats.
+    warnings = sum(1 for m in metrics if m.verdict == "warn" and not _significant(m.comparison))
     suggestions = []
     if warnings:
         repeats = min(cfg.repeats + 2, MAX_REPEATS)
