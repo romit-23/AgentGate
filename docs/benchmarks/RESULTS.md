@@ -146,7 +146,7 @@ Full report: [runs/2026-11-30-M7-judge-validation.md](runs/2026-11-30-M7-judge-v
 | answer_correctness | 35 | 91% | **0.81** | [0.55, 1.00] | ✅ pass |
 | groundedness | 33 | 82% | **0.42** | [0.00, 0.77] | ❌ fail |
 
-The judge passed no answer the human called ungrounded (0 of 24). Its errors are false alarms: 5 of 6 are correct sums from the calculator, which the judge never sees. Over all 8 stored runs it fails groundedness on 13.0% of calculator answers and 1.2% of the rest. Treat groundedness as unvalidated until `judge-v2` is tested on a fresh sample.
+All 6 groundedness disagreements are false alarms, and 5 of them are calculator results, which the judge never sees. The sample held only 3 ungrounded answers, so it says little about misses; `judge-v1` doesn't penalize claims the context never mentions (ADR 0009). Over all 8 stored runs it fails groundedness on 13.0% of calculator answers and 1.2% of the rest. Groundedness is **warn-only** in the gate until a new judge version passes on a fresh sample.
 
 ## How these reports are produced
 

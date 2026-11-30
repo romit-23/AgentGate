@@ -32,7 +32,11 @@ Both intervals are wide. For correctness the point estimate passes, but the inte
 ## Why groundedness fails
 All 6 disagreements go one way: **the judge fails answers the human accepts.** It passed nothing the human failed (0 of 24).
 
-Five of the six (gold-031, 032, 033, 034, 037) are calculations whose number came from the `calculator` tool. The inputs are in the retrieved text and the arithmetic follows; the judge scored them 0.00–0.50. DeepEval's Faithfulness sees the retrieved text but not the tool results, so a computed total looks unsupported. The sixth (gold-022) is a multi-hop answer the judge scored 0.67, just under the threshold.
+Five of the six (gold-031, 032, 033, 034, 037) are calculations whose number came from the `calculator` tool. The inputs are in the retrieved text and the arithmetic follows; the judge scored them 0.00–0.50. DeepEval's Faithfulness sees the retrieved text but not the tool results.
+
+**Corrected later the same day:** this report first said a computed total "looks unsupported" to the judge. That can't be the mechanism. Faithfulness fails a claim only when the context *contradicts* it; a claim the context merely doesn't mention is "borderline" and, as configured, counts as grounded. So the judge read the totals as contradictions (its reasons weren't stored). It also means `judge-v1` can pass fabricated claims the context never mentions ([ADR 0009](../../decisions/0009-groundedness-judge.md)).
+
+ The sixth (gold-022) is a multi-hop answer the judge scored 0.67, just under the threshold.
 
 Exploratory, split after seeing the result (not the pre-registered test):
 
@@ -54,7 +58,7 @@ This corrects run C §7, which concluded that switching to `gpt-5.2` "largely so
 
 ## What this means for the gate
 - **answer_correctness:** usable, with a wide interval.
-- **groundedness:** not validated. In this sample its errors are false alarms, not missed failures, so the main risk is a false block.
+- **groundedness:** not validated. In this sample its errors are false alarms, but the sample held only 3 human failures, and by design `judge-v1` doesn't penalize claims the context never mentions. Both a false block and a missed fabrication are possible. The metric is now warn-only (ADR 0009).
 - **A hidden incentive:** an agent that stops using the calculator can look better grounded. The planted regression 6cac1b6b did exactly that (5 scored calculator answers instead of 31).
 - Baseline and candidate are graded the same way, so part of the bias cancels in the paired comparison. It does not cancel when a change alters how often the calculator is used.
 
