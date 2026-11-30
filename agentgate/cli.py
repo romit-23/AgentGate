@@ -5,6 +5,8 @@
   Exit codes: 0 every suite completed, 1 budget exceeded or failed, 2 configuration error.
 - `agentgate run --baseline <ref> --candidate <ref|path>`: the gate. Scores both versions (the
   baseline from cache when possible), compares them and prints the PR report (markdown, stdout).
+- `agentgate aa-test --version <ref> --trials N`: gate a version against itself N times; every
+  block is a false block. Exit codes: 0 none blocked, 1 some did, 2 incomplete or config error.
 - `agentgate compare --baseline-run <id> --candidate-run <id>`: the gate on two stored runs
   (plus, optionally, their security runs).
   Gate exit codes: 0 pass (warnings included), 1 block, 2 no verdict or configuration error.
@@ -44,6 +46,8 @@ from agentgate.cache import Estimate, estimate_cost, lookup_baseline  # noqa: E4
 from agentgate.ci import publish  # noqa: E402
 from agentgate.ci.github import GitHubClient, GitHubError  # noqa: E402
 from agentgate.config import ConfigError, GateConfig, assert_judge_differs, load_config  # noqa: E402
+from agentgate.gate.aa import AAReport, AATrial, RunPair, pair_verdicts, run_trials  # noqa: E402
+from agentgate.gate.aa import render_markdown as render_aa  # noqa: E402
 from agentgate.gate.data import SuiteResult, WorkerResult  # noqa: E402
 from agentgate.gate.orchestrate import (  # noqa: E402
     Materializer,
@@ -533,6 +537,149 @@ def run(
         typer.echo(f"config error: {exc}", err=True)
         raise typer.Exit(2) from None
     raise typer.Exit(code)
+
+
+async def _run_usd(store: GateStore, cfg: GateConfig, repeats: int) -> float:
+    """What scoring one version on both suites costs, from the newest complete runs."""
+    total = 0.0
+    suites: list[tuple[Path, str, float | None]] = [
+        (cfg.dataset, judge_fingerprint(cfg.judge.model, cfg.judge.version), None)
+    ]
+    if cfg.security_suite is not None and cfg.security is not None:
+        fp = security_fingerprint(cfg.judge.model, cfg.security)
+        suites.append((cfg.security_suite, fp, cfg.security.fallback_usd_per_case_run))
+    for path, fingerprint, fallback in suites:
+        dataset_id, cases = read_dataset(path)
+        key = CacheKey(
+            version_id="",  # the version isn't imported here: any version's cost history
+            dataset_id=dataset_id,
+            judge_fingerprint=fingerprint,
+            repeats=repeats,
+            case_count=len(cases),
+        )
+        estimate = await estimate_cost(
+            store, cfg, key=key, case_runs=len(cases) * repeats, fallback=fallback
+        )
+        total += estimate.total
+    return total
+
+
+async def _load_pairs(store: GateStore, trials: list[AATrial]) -> list[RunPair]:
+    """The distinct scored runs of the trials, each golden run with its security run."""
+    ids: dict[str, str | None] = {}
+    for t in trials:
+        for golden, sec in (
+            (t.baseline_run_id, t.baseline_security_run_id),
+            (t.candidate_run_id, t.candidate_security_run_id),
+        ):
+            if golden is not None:
+                ids.setdefault(golden, sec)
+    return [
+        RunPair(await store.load_run(g), await store.load_run(s) if s is not None else None)
+        for g, s in ids.items()
+    ]
+
+
+@app.command("aa-test")
+def aa_test(
+    version: str = typer.Option(..., "--version", help="Git ref to gate against itself."),
+    trials: int = typer.Option(10, "--trials", min=1, max=50),
+    max_usd: float = typer.Option(..., "--max-usd", min=0.01, help="Cap on the whole test."),
+    repeats: int | None = typer.Option(None, "--repeats", min=1, max=10, help="Override repeats."),
+    config: Path | None = typer.Option(None, "--config", help="Path to agentgate.yaml."),  # noqa: B008
+    yes: bool = typer.Option(False, "--yes", help="Don't ask before spending."),
+    estimate_only: bool = typer.Option(False, "--estimate-only", help="Print the cost and stop."),
+    report_md: Path | None = typer.Option(None, "--report-md"),  # noqa: B008
+    report_json: Path | None = typer.Option(None, "--report-json"),  # noqa: B008
+) -> None:
+    """Measure the false-block rate: gate one version against itself, several times."""
+    logging.basicConfig(level=logging.WARNING, stream=sys.stderr)
+    config_path = (config or Path(settings_factory().agentgate_config)).resolve()
+    if Path(version).is_dir():
+        typer.echo("--version must be a git ref (a directory can't be reproduced)", err=True)
+        raise typer.Exit(2)
+
+    async def go() -> AAReport | None:
+        settings = settings_factory()
+        cfg = load_config(config_path, settings=settings)
+        ds_hash, cases = read_dataset(cfg.dataset)
+        suite = read_dataset(cfg.security_suite)[1] if cfg.security_suite is not None else []
+        k = repeats if repeats is not None else cfg.repeats
+        fingerprint = judge_fingerprint(cfg.judge.model, cfg.judge.version)
+        sha = git_sha(config_path.parent)
+        async with gate_store_factory(settings.database_url.get_secret_value()) as store:
+            per_run = await _run_usd(store, cfg, k)
+            typer.echo(
+                f"{trials} trials at K={k}: {trials} to {trials + 1} scored runs at about "
+                f"${per_run:.2f} each = ${trials * per_run:.2f} to ${(trials + 1) * per_run:.2f} "
+                f"(the extra run is a baseline that isn't cached). Cap ${max_usd:.2f}."
+            )
+            if estimate_only:
+                return None
+            if not yes and not typer.confirm("Run it?"):
+                raise typer.Exit(2)
+
+            async def gate() -> GateReport:
+                return await run_gate(
+                    cfg=cfg,
+                    config_path=config_path,
+                    repo=config_path.parent,
+                    baseline_ref=version,
+                    candidate_ref=version,
+                    repeats=k,
+                    limit=None,
+                    concurrency=None,
+                    use_cache=True,
+                    candidate_env={},
+                    pr_number=None,
+                    cases=len(cases),
+                    dataset_id=ds_hash,
+                    judge_fingerprint=fingerprint,
+                    git_sha=sha,
+                    worker=score_worker,
+                    store=store,
+                    materialize_refs=materialize_refs,
+                    echo=lambda line: typer.echo(line, err=True),
+                )
+
+            done, stopped = await run_trials(
+                gate,
+                trials=trials,
+                max_usd=max_usd,
+                run_usd=per_run,
+                on_trial=lambda t: typer.echo(
+                    f"trial {t.number}/{trials}: {t.verdict} (${t.cost_usd:.2f})", err=True
+                ),
+            )
+            pairs = pair_verdicts(await _load_pairs(store, done), cfg, suite)
+            return AAReport(
+                ref=version,
+                version_id=done[0].version_id if done else None,
+                git_sha=sha,
+                dataset_id=ds_hash,
+                judge_fingerprint=fingerprint,
+                repeats=k,
+                requested=trials,
+                trials=done,
+                pairs=pairs,
+                stopped=stopped,
+                cost_usd=sum(t.cost_usd for t in done),
+            )
+
+    try:
+        report = asyncio.run(go())
+    except ConfigError as exc:
+        typer.echo(f"config error: {exc}", err=True)
+        raise typer.Exit(2) from None
+    if report is None:
+        raise typer.Exit(0)
+    markdown = render_aa(report)
+    typer.echo(markdown)
+    if report_md is not None:
+        report_md.write_text(markdown + "\n", encoding="utf-8")
+    if report_json is not None:
+        report_json.write_text(report.model_dump_json(indent=2) + "\n", encoding="utf-8")
+    raise typer.Exit(1 if report.blocked else 0 if report.complete else 2)
 
 
 @app.command("compare")
