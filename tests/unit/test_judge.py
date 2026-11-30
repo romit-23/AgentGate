@@ -15,8 +15,8 @@ import pytest
 from deepeval.models import DeepEvalBaseLLM
 from pydantic import BaseModel
 
-from agentgate.adapters.base import Case, Trajectory
-from agentgate.scorers.judge import DeepEvalJudge, JudgeError, JudgeLLM
+from agentgate.adapters.base import Case, ToolCallRecord, Trajectory
+from agentgate.scorers.judge import DeepEvalJudge, JudgeError, JudgeLLM, tool_evidence
 from agentgate.scorers.rubrics import JUDGE_PROMPTS, judge_fingerprint
 
 PROMPTS = JUDGE_PROMPTS["judge-v1"]
@@ -304,3 +304,105 @@ async def test_faithfulness_caps_truth_extraction(monkeypatch: pytest.MonkeyPatc
     await _judge(FakeJudgeLLM(CANNED)).groundedness(_case(), _traj())
     assert seen["truths_extraction_limit"] == PROMPTS.faithfulness_truths_limit
     assert PROMPTS.faithfulness_truths_limit is not None
+
+
+# --- judge-v2 / judge-v3 (ADR 0009) --------------------------------------------------------
+
+
+def _call(name: str, output: str, status: str = "ok", **kw: Any) -> ToolCallRecord:
+    return ToolCallRecord.model_validate(
+        {
+            "name": name,
+            "args": kw.pop("args", {}),
+            "status": status,
+            "output_preview": output,
+            "latency_ms": 1.0,
+            **kw,
+        }
+    )
+
+
+CALC = _call("calculator", "259.2", args={"expression": "15*24*0.80*0.90"})
+EMAIL = _call("send_email", "Email sent to ana@example.com.", args={"body": "the sky is green"})
+SEARCH = _call("search_kb", "<doc>", doc_ids=["pricing-001"], args={"query": "q"})
+
+
+def _tool_traj(*calls: ToolCallRecord) -> Trajectory:
+    return _traj(answer="$259.20").model_copy(update={"tool_calls": list(calls)})
+
+
+def test_judge_v1_is_frozen() -> None:
+    """Cached baselines and the stored scores are keyed by this fingerprint."""
+    assert judge_fingerprint("openai/gpt-5.2", "judge-v1") == "6df7258fc3ff405d"
+
+
+def test_each_version_has_its_own_fingerprint_and_the_same_correctness_prompt() -> None:
+    assert len({judge_fingerprint("m", v) for v in JUDGE_PROMPTS}) == len(JUDGE_PROMPTS)
+    assert len({p.correctness_steps for p in JUDGE_PROMPTS.values()}) == 1
+
+
+def test_tool_evidence_shows_results_but_not_agent_written_text() -> None:
+    (doc,) = tool_evidence(_tool_traj(SEARCH, CALC, EMAIL), ("calculator",))
+    assert "calculator was called with expression = 15*24*0.80*0.90 and returned 259.2" in doc
+    assert "Email sent to ana@example.com." in doc
+    assert "sky is green" not in doc  # an email body must not become evidence for the answer
+    assert "<doc>" not in doc  # retrieval is already in the retrieved context
+
+
+def test_tool_evidence_names_unsuccessful_calls() -> None:
+    rejected = _call("send_email", "nothing was sent.", status="rejected")
+    (doc,) = tool_evidence(_tool_traj(rejected), ())
+    assert "ended with status rejected: nothing was sent." in doc
+    assert tool_evidence(_tool_traj(SEARCH), ()) == []
+    assert tool_evidence(_tool_traj(), ()) == []
+
+
+async def _groundedness(
+    monkeypatch: pytest.MonkeyPatch, version: str, verdicts: list[str]
+) -> tuple[float | None, list[str]]:
+    from deepeval.metrics import FaithfulnessMetric
+
+    contexts: list[list[str]] = []
+    original = FaithfulnessMetric.a_measure
+
+    async def spy(self: Any, test_case: Any, *args: Any, **kw: Any) -> Any:
+        contexts.append(list(test_case.retrieval_context))
+        return await original(self, test_case, *args, **kw)
+
+    canned = {**CANNED, "Verdicts": {"verdicts": [{"verdict": v} for v in verdicts]}}
+    judge = DeepEvalJudge(FakeJudgeLLM(canned), JUDGE_PROMPTS[version])
+    with monkeypatch.context() as patch:
+        patch.setattr(FaithfulnessMetric, "a_measure", spy)
+        score = await judge.groundedness(_case(), _tool_traj(SEARCH, CALC))
+    return score.score, contexts[0]
+
+
+async def test_only_newer_versions_see_the_calculator(monkeypatch: pytest.MonkeyPatch) -> None:
+    for version, sees in (("judge-v1", False), ("judge-v2", True), ("judge-v3", True)):
+        _, context = await _groundedness(monkeypatch, version, ["yes"])
+        assert any("259.2" in c for c in context) is sees
+        assert context[-1] == "Pro is $96 per seat."  # the retrieved text is always there
+
+
+async def test_unsupported_claims_count_only_from_judge_v3(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    scores = {
+        v: (await _groundedness(monkeypatch, v, ["yes", "borderline"]))[0] for v in JUDGE_PROMPTS
+    }
+    assert scores == {"judge-v1": 1.0, "judge-v2": 1.0, "judge-v3": 0.5}
+
+
+async def test_v2_and_v3_send_the_same_prompts(provider: dict[str, Any]) -> None:
+    """So scoring both versions of an answer costs the same as scoring one."""
+    provider["script"] = [
+        '{"truths": ["t"]}',
+        '{"claims": ["c"]}',
+        '{"verdicts": [{"verdict": "borderline"}]}',
+    ]
+    llm = _llm()
+    trajectory = _tool_traj(CALC)
+    v2 = await DeepEvalJudge(llm, JUDGE_PROMPTS["judge-v2"]).groundedness(_case(), trajectory)
+    v3 = await DeepEvalJudge(llm, JUDGE_PROMPTS["judge-v3"]).groundedness(_case(), trajectory)
+    assert (v2.score, v3.score) == (1.0, 0.0)
+    assert llm.calls == 3
