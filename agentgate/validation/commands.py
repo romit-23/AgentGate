@@ -48,7 +48,7 @@ def _config_error(exc: ConfigError) -> typer.Exit:
 def judge_sample(
     run: list[str] = typer.Option(..., "--run", help="Stored golden run id (repeatable)."),  # noqa: B008
     out: Path = typer.Option(DEFAULT_SAMPLE, "--out", help="New sample file."),  # noqa: B008
-    size: int = typer.Option(DEFAULT_SIZE, "--size", min=30, max=100),
+    size: int = typer.Option(DEFAULT_SIZE, "--size", min=33, max=100),
     seed: int = typer.Option(DEFAULT_SEED, "--seed"),
     config: Path | None = typer.Option(None, "--config", help="Path to agentgate.yaml."),  # noqa: B008
 ) -> None:

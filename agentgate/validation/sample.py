@@ -28,7 +28,9 @@ METRICS: tuple[Metric, ...] = ("answer_correctness", "groundedness")
 
 # Fixed before any label existed (ADR 0008). Changing one means a new sample and new labels.
 JUDGE_PASS_THRESHOLD = 0.7
-MIN_LABELS = 30
+MIN_LABELS = 30  # usable labels per metric (PRD 8)
+# Above MIN_LABELS, so a few "unsure" labels don't make the groundedness result incomplete.
+MIN_GROUNDEDNESS_ANSWERS = 33
 MAX_GROUNDEDNESS_FAILS = 8
 MAX_CORRECTNESS_FAILS = 12
 TOOL_OUTPUT_CHARS = 200
@@ -178,8 +180,8 @@ def draw_sample(
     git_sha: str,
 ) -> Sample:
     """A seeded sample: judge-failed answers first, then judge-passed ones by category mix."""
-    if size < MIN_LABELS:
-        raise ConfigError(f"the sample needs at least {MIN_LABELS} answers")
+    if size < MIN_GROUNDEDNESS_ANSWERS:
+        raise ConfigError(f"the sample needs at least {MIN_GROUNDEDNESS_ANSWERS} answers")
     # Empty answers are scored 0 without calling the judge: nothing to validate there.
     judged = [a for a in answers if a.answer.strip() and a.score("answer_correctness") is not None]
     if not judged:
@@ -191,7 +193,7 @@ def draw_sample(
         raise ConfigError(f"cases not in the dataset: {', '.join(unknown[:5])}")
 
     rng = random.Random(seed)  # noqa: S311 - reproducible sampling, not crypto
-    draw = _Draw(rng, max_without_groundedness=size - MIN_LABELS)
+    draw = _Draw(rng, max_without_groundedness=size - MIN_GROUNDEDNESS_ANSWERS)
     draw.add_failed(judged, "groundedness", MAX_GROUNDEDNESS_FAILS, size)
     draw.add_failed(judged, "answer_correctness", MAX_CORRECTNESS_FAILS, size)
 

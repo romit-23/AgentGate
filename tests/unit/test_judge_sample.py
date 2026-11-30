@@ -10,6 +10,7 @@ import pytest
 from agentgate.adapters.base import Case
 from agentgate.config import ConfigError
 from agentgate.validation.sample import (
+    MIN_GROUNDEDNESS_ANSWERS,
     MIN_LABELS,
     Sample,
     StoredAnswer,
@@ -69,8 +70,9 @@ def _draw(answers: list[StoredAnswer], size: int = 35, seed: int = 7) -> Sample:
 def test_size_one_answer_per_case_and_enough_groundedness() -> None:
     sample = _draw(_answers())
     assert len(sample.items) == 35
+    assert MIN_GROUNDEDNESS_ANSWERS > MIN_LABELS  # room for "unsure"
     assert len({i.case_id for i in sample.items}) == 35
-    assert sum(i.labels_groundedness for i in sample.items) >= MIN_LABELS
+    assert sum(i.labels_groundedness for i in sample.items) >= MIN_GROUNDEDNESS_ANSWERS
     assert [i.item_id for i in sample.items] == [f"a{n:02d}" for n in range(1, 36)]
 
 
@@ -80,7 +82,7 @@ def test_failed_answers_are_over_represented_up_to_the_caps() -> None:
     g_fail = sum(
         s is not None and s < 0.7 for i in sample.items for s in [i.judge_scores["groundedness"]]
     )
-    assert 10 <= c_fail <= 12  # "up to": some of these cases were used for their groundedness
+    assert 8 <= c_fail <= 12  # "up to": some of these cases were used for their groundedness
     assert 8 <= g_fail <= 12
     pop = sample.population["answer_correctness"]
     assert pop.scored == 300
@@ -91,7 +93,7 @@ def test_failed_answers_are_over_represented_up_to_the_caps() -> None:
 def test_every_category_is_in_the_sample() -> None:
     cats = Counter(CAT[i.case_id] for i in _draw(_answers()).items)
     assert set(cats) == set(CATEGORIES)
-    assert cats["out_of_kb"] <= 35 - MIN_LABELS
+    assert cats["out_of_kb"] <= 35 - MIN_GROUNDEDNESS_ANSWERS
 
 
 def test_same_seed_same_sample_whatever_the_row_order() -> None:

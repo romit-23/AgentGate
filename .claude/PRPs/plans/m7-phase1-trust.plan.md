@@ -22,7 +22,7 @@ Judge quality is asserted and isolation is assumed → a blind 35-answer human l
 - `RATE_LIMIT_PER_MINUTE` defaults to 20, max 600. 100 requests from one IP need it raised for the run.
 
 ## Decisions fixed BEFORE any label or load run exists (ADR 0008)
-1. **Sample:** 35 answers, at most one per case. Up to 8 cases with a judge-failed groundedness row (the scarcer class, drawn first), then cases with a judge-failed correctness row until 12 are included, then judge-passed answers stratified by category. At least 30 must have a groundedness score. Seeded; presentation order shuffled.
+1. **Sample:** 35 answers, at most one per case. Up to 8 cases with a judge-failed groundedness row (the scarcer class, drawn first), then cases with a judge-failed correctness row until 12 are included, then judge-passed answers stratified by category. At least 33 must have a groundedness score (30 is the minimum usable, so "unsure" needs room). Seeded; presentation order shuffled.
 2. **Blind:** the sample file holds judge scores, the labeling screen never shows them, the run, or the version.
 3. **Binarization:** judge passes at ≥ 0.7 on both metrics (the config's `success_threshold`). The human answers yes/no/unsure. Unsure is excluded and counted.
 4. **Headline:** κ per metric on the labeled sample with a bootstrap 95% CI. Target κ ≥ 0.6. Secondary: agreement, confusion matrix, prevalence-weighted agreement and κ, a threshold sweep.
