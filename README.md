@@ -155,3 +155,24 @@ In this repository the workflow uses the local copy (`uses: ./action`) after che
 - **Dependencies come from the base.** A PR that adds a package to the agent gets no verdict until the dependency is on the base branch.
 - Make **AgentGate** a required check under Settings → Branches to enforce the gate. A neutral (no verdict) check doesn't block merging.
 - Design: [ADR 0007](docs/decisions/0007-ci-integration.md).
+
+## Trust layer (Milestone 7)
+
+**Is the judge right?** Compare it with a human on stored answers ($0, no model calls):
+
+```bash
+uv run agentgate judge-sample --run <uuid> [--run <uuid> ...]   # once: draws 35 answers, blind
+uv run agentgate judge-label                                    # y/n/unsure, resumable
+uv run agentgate judge-validate                                 # agreement and Cohen's kappa
+```
+
+The labels must come from a person. The sample over-represents answers the judge failed, and `judge-label` never shows the judge's scores. Exit codes of `judge-validate`: 0 both metrics reach κ ≥ 0.6, 1 one doesn't, 2 incomplete (fewer than 30 labels on a metric).
+
+**Do concurrent sessions stay isolated?** Each session plants a random canary, then asks for it back while all the others are stored. Any other session's canary in a response or checkpoint is a leak:
+
+```bash
+RATE_LIMIT_PER_MINUTE=600 uv run uvicorn app.main:app --port 8000   # in another terminal
+uv run agentgate load --sessions 50 --concurrency 25                # ~$0.25, asks first
+```
+
+Exit codes of `load`: 0 pass, 1 a leak or too many errors, 2 inconclusive (a positive control failed) or configuration error. It also runs every night (`.github/workflows/nightly-load.yml`). Method and thresholds: [ADR 0008](docs/decisions/0008-trust-layer.md).
