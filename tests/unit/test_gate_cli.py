@@ -135,15 +135,26 @@ def test_identical_versions_pass(gate: dict[str, Any]) -> None:
 
 
 def test_a_regression_blocks(gate: dict[str, Any]) -> None:
-    gate["worker"].runs["candidate"] = make_run_data("run-cand", shift={"groundedness": -0.15})
+    gate["worker"].runs["candidate"] = make_run_data(
+        "run-cand", shift={"answer_correctness": -0.15}
+    )
     result = _gate()
     assert result.exit_code == 1, result.output
     assert result.stdout.startswith("❌ AgentGate: BLOCKED")
-    row = next(x for x in result.output.splitlines() if x.startswith("| groundedness"))
+    row = next(x for x in result.output.splitlines() if x.startswith("| answer_correctness"))
     assert row.rstrip(" |").endswith("BLOCK")
     decision = gate["store"].decisions[0]
     assert decision.verdict == "block"
-    assert any(r.startswith("groundedness: ") for r in decision.reasons)
+    assert any(r.startswith("answer_correctness: ") for r in decision.reasons)
+
+
+def test_a_groundedness_regression_only_warns(gate: dict[str, Any]) -> None:
+    gate["worker"].runs["candidate"] = make_run_data("run-cand", shift={"groundedness": -0.15})
+    result = _gate()
+    assert result.exit_code == 0, result.output
+    row = next(x for x in result.output.splitlines() if x.startswith("| groundedness"))
+    assert row.rstrip(" |").endswith("warn")
+    assert gate["store"].decisions[0].verdict == "warn"
 
 
 def test_a_noisy_small_drop_warns(gate: dict[str, Any]) -> None:
