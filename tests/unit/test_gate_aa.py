@@ -65,7 +65,7 @@ def _report(
         ),
         baseline=SideInfo(version_id=versions[0], run_id=base, cached=cached),
         candidate=SideInfo(version_id=versions[1], run_id=cand, cost_usd=cost),
-        stats={"seed": 1},  # type: ignore[arg-type]
+        stats={"seed": 1},
         created_at="now",
     )
 
