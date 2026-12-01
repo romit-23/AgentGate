@@ -109,7 +109,10 @@ class RunData:
         return [r.trace_id for r in self.rows if r.case_id == case_id and r.trace_id]
 
 
-WorkerOutcome = Literal["cached", "completed", "budget_exceeded", "failed", "over_estimate"]
+# "planned": the worker was asked for the version and the estimate only (nothing was scored).
+WorkerOutcome = Literal[
+    "cached", "completed", "budget_exceeded", "failed", "over_estimate", "planned"
+]
 
 
 class SuiteResult(BaseModel):

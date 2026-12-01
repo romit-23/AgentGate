@@ -517,6 +517,26 @@ def test_worker_over_estimate_runs_nothing(worker_env: dict[str, Any]) -> None:
     assert worker_env["adapter"].attempts == {}
 
 
+@pytest.mark.parametrize("args", [(), ("--reuse-cached",)])
+def test_worker_plan_only_never_scores(worker_env: dict[str, Any], args: tuple[str, ...]) -> None:
+    worker_env["gate_store"].cost_history[None] = 0.01
+    result, out = _score(worker_env, "--plan-only", *args)
+    assert result.exit_code == 0, result.output
+    assert out is not None and (out.outcome, out.run_id) == ("planned", None)
+    assert out.version.version_id == VERSION.version_id
+    assert out.estimate_usd == pytest.approx(2.25)
+    assert worker_env["adapter"].attempts == {}
+    assert worker_env["eval_store"].headers == []
+
+
+def test_worker_plan_only_reports_a_cached_version(worker_env: dict[str, Any]) -> None:
+    worker_env["gate_store"].cache_hit = "cached-run"
+    _, out = _score(worker_env, "--plan-only", "--reuse-cached")
+    assert out is not None and (out.outcome, out.run_id) == ("cached", "cached-run")
+    assert out.security is not None and out.security.outcome == "cached"
+    assert worker_env["adapter"].attempts == {}
+
+
 def test_worker_fallback_estimate(worker_env: dict[str, Any]) -> None:
     result, out = _score(worker_env, "--limit", "1", "--repeats", "1")
     assert result.exit_code == 0, result.output

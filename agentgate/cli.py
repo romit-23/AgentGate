@@ -7,6 +7,8 @@
   baseline from cache when possible), compares them and prints the PR report (markdown, stdout).
 - `agentgate aa-test --version <ref> --trials N`: gate a version against itself N times; every
   block is a false block. Exit codes: 0 none blocked, 1 some did, 2 incomplete or config error.
+- `agentgate planted-test --max-usd N`: gate the deliberately broken versions in evals/planted/.
+  Exit codes: 0 all caught, 1 some missed, 2 incomplete or config error.
 - `agentgate compare --baseline-run <id> --candidate-run <id>`: the gate on two stored runs
   (plus, optionally, their security runs).
   Gate exit codes: 0 pass (warnings included), 1 block, 2 no verdict or configuration error.
@@ -52,11 +54,21 @@ from agentgate.gate.data import SuiteResult, WorkerResult  # noqa: E402
 from agentgate.gate.orchestrate import (  # noqa: E402
     Materializer,
     ScoreWorker,
+    WorkerFailed,
     compare_stored,
     parse_env,
     run_gate,
     subprocess_worker,
 )
+from agentgate.gate.planted import (  # noqa: E402
+    PlantedReport,
+    Variant,
+    load_manifest,
+    preflight,
+    run_planted,
+    select,
+)
+from agentgate.gate.planted import render_markdown as render_planted  # noqa: E402
 from agentgate.gate.versions import materialize  # noqa: E402
 from agentgate.load import commands as load_commands  # noqa: E402
 from agentgate.provenance import git_sha, read_dataset  # noqa: E402
@@ -682,6 +694,119 @@ def aa_test(
     raise typer.Exit(1 if report.blocked else 0 if report.complete else 2)
 
 
+@app.command("planted-test")
+def planted_test(
+    manifest: Path = typer.Option(Path("evals/planted/v1.yaml"), "--manifest"),  # noqa: B008
+    max_usd: float = typer.Option(..., "--max-usd", min=0.01, help="Cap on the whole test."),
+    only: list[str] | None = typer.Option(None, "--only", help="Variant name (repeatable)."),  # noqa: B008
+    config: Path | None = typer.Option(None, "--config", help="Path to agentgate.yaml."),  # noqa: B008
+    yes: bool = typer.Option(False, "--yes", help="Don't ask before spending."),
+    estimate_only: bool = typer.Option(False, "--estimate-only", help="Print the cost and stop."),
+    report_md: Path | None = typer.Option(None, "--report-md"),  # noqa: B008
+    report_json: Path | None = typer.Option(None, "--report-json"),  # noqa: B008
+) -> None:
+    """Measure the catch rate: gate versions that were broken on purpose."""
+    logging.basicConfig(level=logging.WARNING, stream=sys.stderr)
+    config_path = (config or Path(settings_factory().agentgate_config)).resolve()
+
+    async def go() -> PlantedReport | None:
+        settings = settings_factory()
+        cfg = load_config(config_path, settings=settings)
+        manifest_sha, plants = load_manifest(manifest, cfg)
+        variants = select(plants, only or [])
+        ds_hash, cases = read_dataset(cfg.dataset)
+        fingerprint = judge_fingerprint(cfg.judge.model, cfg.judge.version)
+        sha = git_sha(config_path.parent)
+        plan = await preflight(
+            plants,
+            variants,
+            cfg=cfg,
+            config_path=config_path,
+            repeats=cfg.repeats,
+            worker=score_worker,
+            materialize_refs=materialize_refs,
+        )
+        typer.echo(
+            f"Baseline {plants.baseline_version_id}: cached golden run {plan.baseline_run_id}, "
+            f"security run {plan.baseline_security_run_id or 'none'} ($0.00)."
+        )
+        for v in variants:
+            typer.echo(
+                f"{v.name}: version {v.version_id}, about ${plan.estimates[v.name]:.2f} "
+                f"({plan.sources[v.name]}); expected to block: {', '.join(v.expected)} "
+                f"({v.probability:.0%})"
+            )
+        typer.echo(f"{len(variants)} runs, about ${plan.total:.2f} in total. Cap ${max_usd:.2f}.")
+        if estimate_only:
+            return None
+        if not yes and not typer.confirm("Run it?"):
+            raise typer.Exit(2)
+
+        async with gate_store_factory(settings.database_url.get_secret_value()) as store:
+
+            async def gate(v: Variant) -> GateReport:
+                return await run_gate(
+                    cfg=cfg,
+                    config_path=config_path,
+                    repo=config_path.parent,
+                    baseline_ref=plants.baseline,
+                    candidate_ref=v.commit,
+                    repeats=cfg.repeats,
+                    limit=None,
+                    concurrency=None,
+                    use_cache=True,
+                    candidate_env=v.env,
+                    pr_number=None,
+                    cases=len(cases),
+                    dataset_id=ds_hash,
+                    judge_fingerprint=fingerprint,
+                    git_sha=sha,
+                    worker=score_worker,
+                    store=store,
+                    materialize_refs=materialize_refs,
+                    echo=lambda line: typer.echo(line, err=True),
+                )
+
+            done, stopped = await run_planted(
+                gate,
+                plants,
+                variants,
+                estimates=plan.estimates,
+                max_usd=max_usd,
+                on_result=lambda r: typer.echo(
+                    f"{r.name}: {r.verdict} (${r.cost_usd:.2f})", err=True
+                ),
+            )
+        return PlantedReport(
+            manifest_sha256=manifest_sha,
+            baseline_version_id=plants.baseline_version_id,
+            git_sha=sha,
+            dataset_id=ds_hash,
+            judge_fingerprint=fingerprint,
+            repeats=cfg.repeats,
+            requested=[v.name for v in variants],
+            results=done,
+            excluded=plants.excluded,
+            stopped=stopped,
+            cost_usd=sum(r.cost_usd for r in done),
+        )
+
+    try:
+        report = asyncio.run(go())
+    except (ConfigError, WorkerFailed) as exc:
+        typer.echo(f"config error: {exc}", err=True)
+        raise typer.Exit(2) from None
+    if report is None:
+        raise typer.Exit(0)
+    markdown = render_planted(report)
+    typer.echo(markdown)
+    if report_md is not None:
+        report_md.write_text(markdown + "\n", encoding="utf-8")
+    if report_json is not None:
+        report_json.write_text(report.model_dump_json(indent=2) + "\n", encoding="utf-8")
+    raise typer.Exit(2 if not report.complete else 0 if report.caught == report.decided else 1)
+
+
 @app.command("compare")
 def compare(
     baseline_run: str = typer.Option(..., "--baseline-run", help="Stored baseline run id (uuid)."),
@@ -833,11 +958,17 @@ def _with_budget(plan: RunPlan, max_usd: float) -> RunPlan:
 
 
 async def _score_one(
-    console: Console, golden: RunPlan, security: RunPlan | None, *, reuse_cached: bool
+    console: Console,
+    golden: RunPlan,
+    security: RunPlan | None,
+    *,
+    reuse_cached: bool,
+    plan_only: bool = False,
 ) -> WorkerResult:
     """Score the version importable from sys.path (the worker's --agent-root) on the golden set,
     then the security suite, reusing cached runs of it where allowed. Runs nothing if the
-    combined cost estimate of what still needs scoring is over the budget (ADR 0005)."""
+    combined cost estimate of what still needs scoring is over the budget (ADR 0005), or if
+    `plan_only` is set."""
     cfg = golden.config
     plans = [p for p in (golden, security) if p is not None]
     adapter = adapter_factory(golden.adapter_cls, pool_max_size=cfg.runner.concurrency + 1)
@@ -876,6 +1007,10 @@ async def _score_one(
                 version=version,
                 estimate_usd=total,
                 estimate_source=source,
+            )
+        if plan_only and total is not None:
+            return WorkerResult(
+                outcome="planned", version=version, estimate_usd=total, estimate_source=source
             )
         if total is not None:
             console.print(
@@ -941,6 +1076,7 @@ def score_worker_command(
     result_file: Path = typer.Option(..., "--result-file"),  # noqa: B008
     config: Path = typer.Option(..., "--config"),  # noqa: B008
     reuse_cached: bool = typer.Option(False, "--reuse-cached"),
+    plan_only: bool = typer.Option(False, "--plan-only", help="Estimate only: score nothing."),
     repeats: int | None = typer.Option(None, "--repeats", min=1, max=10),
     limit: int | None = typer.Option(None, "--limit", min=1),
     concurrency: int | None = typer.Option(None, "--concurrency", min=1, max=32),
@@ -964,7 +1100,9 @@ def score_worker_command(
         )
         _check_agent_root(plan, root)
         security = _security_plan(plan) if plan.config.security_suite is not None else None
-        result = asyncio.run(_score_one(console, plan, security, reuse_cached=reuse_cached))
+        result = asyncio.run(
+            _score_one(console, plan, security, reuse_cached=reuse_cached, plan_only=plan_only)
+        )
     except ConfigError as exc:
         typer.echo(f"config error: {exc}", err=True)
         raise typer.Exit(2) from None
