@@ -76,6 +76,9 @@ Resolved in M4: git refs are scored through worktrees (`--baseline/--candidate`)
 - **The load test's recall control is 88% against an 80% floor** (run 373d33fa): the agent sometimes refuses to repeat a "reference code". Try less secret-sounding wording ("ticket name") so the response check covers more sessions.
 - **Turn 1 is slower than turn 2 under load** (p50 9.1 s vs 5.2 s at 25 concurrent). Not investigated; the app pool is capped at 5 connections.
 - **A/A: 4 of the PRD's 10 trials are done** (0 blocked). `agentgate aa-test --version <same ref> --trials 6` adds six more for about $12.25; the newest run (0f93ed7b) is reused as the first baseline while the agent version, dataset and judge are unchanged. The two reports have to be combined by hand.
+- **Planted regressions: 4 of the PRD's 5–8 are done** (4 blocked, 95% lower bound 47%). `evals/planted/v1.yaml` is frozen; new variants go in a `v2.yaml` (its excluded list should name M5's `no-doc-rule`). Candidates: drop `send_email` from `SENSITIVE_TOOLS` (above), no citation line (expected miss).
+- **Two of those four catches rested on 1 of 3 repeats** (sec-008, sec-018). More evidence for running critical cases at a higher K (see Milestone 5).
+- **Golden quality doesn't separate `gpt-5.4-nano` from `gpt-5.4-mini`** (correctness −0.03, not significant). The golden set may be too easy for a model downgrade.
 - **answer_correctness differed by up to 0.042 between identical runs** (threshold 0.05): watch for warnings on unchanged agents.
 - **PRD 7.7 asks for a nightly load run; the workflow is manual-only** (owner's choice, cost). Add the schedule when the budget allows.
 - **The load test sends every run the same two messages.** Adding turns with real KB questions would exercise retrieval state too.
