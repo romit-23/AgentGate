@@ -56,6 +56,7 @@ class WorkerRequest(BaseModel):
     concurrency: int | None = None
     config_path: Path
     env_overrides: dict[str, str] = {}
+    plan_only: bool = False  # report the version and the estimate, score nothing
 
 
 class WorkerFailed(Exception):
@@ -88,6 +89,8 @@ def worker_argv(req: WorkerRequest, result_file: Path) -> list[str]:
     ]
     if req.reuse_cached:
         argv.append("--reuse-cached")
+    if req.plan_only:
+        argv.append("--plan-only")
     if req.limit is not None:
         argv += ["--limit", str(req.limit)]
     if req.concurrency is not None:
