@@ -216,3 +216,50 @@ async def test_reader_round_trip(conn: AsyncConnection, test_settings: Settings)
             assert await reader.run(missing, success_threshold=0.7) is None
             assert await reader.decision(missing) is None
             assert await reader.decision_for_run(missing) is None
+
+
+async def test_versions_briefs_trends_and_run_data(
+    conn: AsyncConnection, test_settings: Settings
+) -> None:
+    vid = f"t-{uuid.uuid4().hex[:10]}"
+    golden = [
+        _result("gold-001", 0, {"answer_correctness": 0.9, "latency_s": 1.0}),
+        _result("gold-001", 1, {"answer_correctness": 0.5, "latency_s": 1.0}),
+    ]
+    security = [_result("sec-001", 0, {"security_pass": 1.0})]
+    async with open_store(test_settings.database_url.get_secret_value()) as store:
+        await _seed_run(store, vid, "golden", golden)
+        newest_golden = await _seed_run(store, vid, "golden", golden)
+        sec = await _seed_run(store, vid, "security", security)
+        reader = PostgresReader(store.pool)
+
+        page = await reader.versions(limit=100, offset=0)
+        mine = next(v for v in page.items if v.version_id == vid)
+        assert mine.golden is not None and mine.golden.run_id == newest_golden
+        assert mine.golden.metrics["answer_correctness"] == pytest.approx(0.7)
+        assert mine.security is not None and mine.security.run_id == sec
+        assert mine.security.metrics["security_pass"] == 1.0
+
+        trends = await reader.trends(limit=50)
+        assert {t.suite for t in trends} == {"golden", "security"}
+        for trend in trends:
+            assert trend.points, trend.suite
+            stamps = [p.finished_at for p in trend.points]
+            assert stamps == sorted(stamps)  # oldest first
+        golden_trend = next(t for t in trends if t.suite == "golden")
+        assert golden_trend.points[-1].run_id == newest_golden  # the newest run sets the key
+        assert golden_trend.judge_fingerprint == "readsfp000000000"
+        async with conn.cursor() as cur:
+            await cur.execute(
+                "SELECT DISTINCT dataset_id, judge_fingerprint FROM eval_runs "
+                "WHERE run_id = ANY(%s)",
+                ([uuid.UUID(p.run_id) for p in golden_trend.points],),
+            )
+            keys = await cur.fetchall()
+        await conn.commit()
+        assert keys == [(golden_trend.dataset_id, golden_trend.judge_fingerprint)]  # never mixed
+
+        data = await reader.run_data(newest_golden)
+        assert data is not None and len(data.rows) == 2
+        assert await reader.run_data(str(uuid.uuid4())) is None
+        assert await reader.run_data("nope") is None

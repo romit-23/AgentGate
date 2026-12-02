@@ -77,11 +77,7 @@ def test_group_failing_merges_repeats_and_skips_passing_rows() -> None:
     gold = grouped[0]
     assert gold.failed_repeats == 3
     assert gold.trace_ids == ["t1", "t2"]
-    assert gold.reasons == [
-        "answer_correctness 0.20 < 0.70",
-        "answer_correctness 0.30 < 0.70",
-        "infra error: timeout",
-    ]
+    assert gold.reasons == ["answer_correctness lowest 0.20 < 0.70", "infra error: timeout"]
     assert grouped[1].reasons == ["failed no_pii"]
 
 

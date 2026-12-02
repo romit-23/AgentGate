@@ -85,7 +85,8 @@ def _failure(f: SecurityCaseFailure) -> str:
     return text + ("; also fails on baseline)" if f.baseline_failed else ")")
 
 
-def _security_lines(report: GateReport) -> list[str]:
+def security_lines(report: GateReport) -> list[str]:
+    """The security outcome as plain-text lines (also shown on the dashboard)."""
     sec = report.security
     if sec is None:
         return []
@@ -110,6 +111,16 @@ def _security_lines(report: GateReport) -> list[str]:
     return lines
 
 
+def table_rows(report: GateReport) -> list[list[str]]:
+    """The metric table's rows (COLUMNS order): blocks first, then warnings, then the rest, and
+    the critical security row last. The dashboard renders the same rows as HTML."""
+    ordered = sorted(
+        enumerate(report.verdict.metrics),
+        key=lambda item: (VERDICT_ORDER[item[1].verdict], item[0]),
+    )
+    return [*(_row(d) for _, d in ordered), _security_row(report)]
+
+
 def _table(rows: list[list[str]]) -> list[str]:
     widths = [max(len(r[i]) for r in [COLUMNS, *rows]) for i in range(len(COLUMNS))]
 
@@ -131,12 +142,7 @@ def render_markdown(report: GateReport) -> str:
         title += f"   ({report.cases} cases × {report.repeats} runs{extra})"
     lines = [title, ""]
 
-    ordered = sorted(
-        enumerate(v.metrics), key=lambda item: (VERDICT_ORDER[item[1].verdict], item[0])
-    )
-    rows = [_row(d) for _, d in ordered]
-    rows.append(_security_row(report))
-    lines += _table(rows)
+    lines += _table(table_rows(report))
     lines.append("")
 
     if v.flipped:
@@ -147,7 +153,7 @@ def render_markdown(report: GateReport) -> str:
         )
     else:
         lines.append("Regressed cases: none")
-    lines += _security_lines(report)
+    lines += security_lines(report)
     for r in v.hard_rules:
         if r.outcome in RULE_PREFIX:
             lines.append(f"{RULE_PREFIX[r.outcome]}: {r.reason}")

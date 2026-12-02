@@ -109,6 +109,39 @@ def paired_relative_change(
     return Interval(observed, low, high, n, len(changes))
 
 
+def mean_interval(values: FloatArray, idx: IndexArray, *, confidence: float) -> Interval:
+    """One run's mean over per-case values (one value per case), with a case-bootstrap CI."""
+    if values.ndim != 1 or not np.isfinite(values).all():
+        raise ValueError("values must be a finite 1-d array")
+    _check_idx(idx, len(values))
+    low, high = _bounds(values[idx].mean(axis=1), confidence)
+    if np.ptp(values) == 0:
+        low = high = float(values[0])
+    return Interval(float(values.mean()), low, high, len(values), idx.shape[0])
+
+
+def stat_interval(
+    stat: CaseStat,
+    n: int,
+    idx: IndexArray,
+    *,
+    confidence: float,
+    max_undefined: float = MAX_UNDEFINED,
+) -> Interval | None:
+    """One run's pooled statistic (p95, cost per success) with a case-bootstrap CI. None when it
+    is undefined on the data, or in more than `max_undefined` of the resamples."""
+    _check_idx(idx, n)
+    observed = stat(np.arange(n, dtype=np.int64))
+    if observed is None:
+        return None
+    values = stat.batch(idx)
+    values = values[np.isfinite(values)]
+    if len(values) < (1 - max_undefined) * len(idx):
+        return None
+    low, high = _bounds(values, confidence)
+    return Interval(observed, low, high, n, len(values))
+
+
 def _ratio(base: float | None, cand: float | None) -> float | None:
     if base is None or cand is None or base == 0:
         return None
