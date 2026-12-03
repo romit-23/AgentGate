@@ -1,0 +1,46 @@
+name: Deploy dashboard
+
+# Deploys the public dashboard to Fly.io (docs/deploy.md). Only on a v* tag, only for a commit on
+# main, and only after the protected `production` environment approves the job: it holds the
+# FLY_API_TOKEN secret, so no other workflow or branch can read it.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+env:
+  FLYCTL_VERSION: "0.5.24"
+  FLYCTL_SHA256: 1a5947c0d06f1dec7cec9034c4b9d773b67edcb02b98ca0585dbf4cb611cfc7b
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: production
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: The tag must point at a commit on main
+        run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+
+      - name: Install flyctl (pinned version, checksum verified)
+        run: |
+          url="https://github.com/superfly/flyctl/releases/download/v${FLYCTL_VERSION}/flyctl_${FLYCTL_VERSION}_Linux_x86_64.tar.gz"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/flyctl.tgz" "$url"
+          echo "${FLYCTL_SHA256}  $RUNNER_TEMP/flyctl.tgz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/flyctl.tgz" -C "$RUNNER_TEMP" flyctl
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+
+      - name: Deploy (image built by Fly's remote builder, commit baked in)
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+        run: flyctl deploy --remote-only --build-arg GIT_SHA="$GITHUB_SHA"

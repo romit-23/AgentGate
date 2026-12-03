@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import tomllib
 from pathlib import Path
 from typing import Any, cast
 
@@ -40,6 +41,7 @@ def test_no_expressions_inside_run_scripts() -> None:
         ".github/workflows/agentgate.yml",
         ".github/workflows/nightly-load.yml",
         ".github/workflows/release.yml",
+        ".github/workflows/deploy.yml",
     ):
         for step in _steps(path):
             if "run" in step:
@@ -145,7 +147,50 @@ def test_the_load_test_gives_the_model_key_only_to_the_steps_that_need_it() -> N
     assert "--sessions 50 --concurrency 25 --yes" in load["run"]
 
 
-RELEASE_PIN = re.compile(r"^[\w.-]+/[\w./-]+@[0-9a-f]{40}$")
+SHA_PIN = re.compile(r"^[\w.-]+/[\w./-]+@[0-9a-f]{40}$")
+
+
+def test_deploy_only_on_tags_in_the_protected_environment() -> None:
+    wf = _load(".github/workflows/deploy.yml")
+    triggers = cast(dict[Any, Any], wf)[True]  # PyYAML reads the bare key `on` as True
+    assert set(triggers) == {"push"}
+    assert triggers["push"] == {"tags": ["v*"]}
+    assert wf["permissions"] == {"contents": "read"}
+    (job,) = wf["jobs"].values()
+    assert job["environment"] == "production"
+    runs = " ".join(s.get("run", "") for s in job["steps"])
+    assert 'merge-base --is-ancestor "$GITHUB_SHA" origin/main' in runs
+    assert "sha256sum -c" in runs
+
+
+def test_deploy_actions_are_pinned_by_commit() -> None:
+    for step in _steps(".github/workflows/deploy.yml"):
+        if "uses" in step:
+            assert SHA_PIN.match(step["uses"]), step["uses"]
+
+
+def test_image_scan_action_is_pinned_by_commit() -> None:
+    steps = _load(".github/workflows/ci.yml")["jobs"]["image-scan"]["steps"]
+    scans = [s for s in steps if "scan-action" in str(s.get("uses", ""))]
+    assert len(scans) == 1 and SHA_PIN.match(scans[0]["uses"])
+    assert scans[0]["with"]["fail-build"] is True
+
+
+def test_fly_runs_dashboard_only_with_a_db_free_health_check() -> None:
+    fly = tomllib.loads((REPO / "fly.toml").read_text(encoding="utf-8"))
+    assert fly["env"]["AGENTGATE_SERVE_AGENT"] == "false"
+    assert "DATABASE_URL" not in fly["env"]  # a secret: `fly secrets set`
+    assert not any("KEY" in name for name in fly["env"])
+    (check,) = fly["http_service"]["checks"]
+    assert check["path"] == "/livez"
+
+
+def test_dockerfile_base_images_are_pinned_by_digest() -> None:
+    text = (REPO / "Dockerfile").read_text(encoding="utf-8")
+    images = re.findall(r"^ARG \w+_IMAGE=(\S+)$", text, flags=re.MULTILINE)
+    assert len(images) == 2
+    assert all(re.search(r"@sha256:[0-9a-f]{64}$", image) for image in images), images
+    assert "USER appuser" in text
 
 
 def test_release_publishes_only_from_protected_environments() -> None:
@@ -166,4 +211,4 @@ def test_release_publishes_only_from_protected_environments() -> None:
 def test_release_actions_are_pinned_by_commit() -> None:
     for step in _steps(".github/workflows/release.yml"):
         if "uses" in step:
-            assert RELEASE_PIN.match(step["uses"]), step["uses"]
+            assert SHA_PIN.match(step["uses"]), step["uses"]

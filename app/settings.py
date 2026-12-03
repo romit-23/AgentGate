@@ -21,6 +21,12 @@ class AppSettings(BaseSettings):
 
     # POST /api/runs. Unset: that endpoint answers 503 (the public deployment leaves it unset).
     agentgate_admin_key: SecretStr | None = None
+    # False = dashboard-only (the public deployment): no migrations, agent, checkpointer or LLM
+    # key; the chat and run-trigger routes answer 503 and the database can be read-only.
+    agentgate_serve_agent: bool = True
+    # Key rate limits on the Fly-Client-IP header. Only behind Fly's proxy, which sets it: anywhere
+    # else a client could send any value and get a fresh rate-limit bucket per request.
+    agentgate_trust_fly_client_ip: bool = False
     langfuse_host: str = "https://cloud.langfuse.com"
     # Not a secret. Set it to link failing cases to their Langfuse traces (a login is needed).
     langfuse_project_id: str | None = None

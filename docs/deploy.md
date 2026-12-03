@@ -1,0 +1,79 @@
+# Deploying the public dashboard
+
+The public deployment is the dashboard and the read API, nothing else: one Fly.io machine reading the CI Neon database through a read-only role. Decisions D1–D4 in the M8 plan; ADR 0013.
+
+| | Public (Fly) | Local / docker compose |
+|---|---|---|
+| Mode | `AGENTGATE_SERVE_AGENT=false` (dashboard-only) | full (default) |
+| Pages, `/api/versions`, `/api/runs/{id}`, `/api/decisions/{id}` | yes | yes |
+| `/v1/chat` | 503 | API key |
+| `POST /api/runs` | 503, even with a key set | admin key |
+| LLM keys on the machine | none | from `.env` |
+| Database role | `agentgate_dashboard`: SELECT on 5 tables, read-only | owner |
+| Migrations at start-up | no | yes |
+| Health check | `/livez` (no DB query, so Neon can suspend) | `/health` (DB) |
+
+Cost: about $4/month for one always-on `shared-cpu-1x` 512 MB machine (D4; check Fly's calculator), Neon free plan. Nothing in the public mode can spend on an LLM.
+
+## The image
+
+`Dockerfile` has two stages: uv builds the venv, the runtime stage gets the venv, the code, `migrations/`, `agentgate.yaml` and `evals/datasets/`. It runs as uid 10001, the code is owned by root, the base images are pinned by digest, and CI's `image-scan` job (grype) fails on a fixable critical CVE. The commit is baked in with `--build-arg GIT_SHA=…` (there is no `.git` in the image); `make up` does this only when the working tree is clean, and `POST /api/runs` refuses to start a run it can't trace to a commit.
+
+Both modes, locally:
+
+```bash
+make up                                   # full mode, the compose stack
+docker build -t agentgate:local .
+docker run --rm --network host -e AGENTGATE_SERVE_AGENT=false \
+  -e DATABASE_URL=postgresql://agentgate:agentgate@127.0.0.1:5433/agentgate \
+  agentgate:local uvicorn app.main:app --host 127.0.0.1 --port 8011
+curl -s localhost:8011/livez              # {"status":"ok"}
+```
+
+## One-time setup (owner)
+
+None of this has been done. Each step needs your accounts.
+
+1. **Read-only role on the CI Neon database.** Use the owner's *direct* (non-pooled) connection string, as for anything that changes the schema or roles:
+   ```bash
+   psql "$OWNER_URL" -f deploy/readonly-role.sql
+   psql "$OWNER_URL" -c '\password agentgate_dashboard'   # prompts; stays out of shell history
+   ```
+   The role can SELECT `agent_versions`, `datasets`, `eval_runs`, `case_results` and `gate_decisions`, and nothing else (not the KB, the checkpoints or the mock outbox). Its sessions default to read-only with a 10 s statement timeout. `tests/integration/test_dashboard_only.py` runs this same file. The dashboard's pool keeps no idle connection, so Neon can still suspend between visits; the first page after a suspend waits for the compute to start.
+2. **Fly.** Create an account with billing, install `flyctl`, then `fly apps create <name>` and put the name in `fly.toml` (`agentgate-dashboard` there is a placeholder; app names are global). Set `primary_region` to the region nearest the Neon database.
+3. **The secret on Fly**, typed into the terminal, never into chat or a file:
+   ```bash
+   fly secrets import -a <name>     # then type DATABASE_URL=<the agentgate_dashboard URL>, Enter, Ctrl-D
+   ```
+   Use the URL with `sslmode=require`. The pooled Neon URL is fine for this role: it never migrates.
+4. **GitHub.** Create the environment `production` (Settings → Environments) with yourself as a required reviewer and a deployment tag rule `v*`. Create a deploy token (`fly tokens create deploy -a <name>`) and add it to that environment as the secret `FLY_API_TOKEN`.
+5. Optionally set `LANGFUSE_PROJECT_ID` in `fly.toml`'s `[env]` (not a secret) so failing cases link to their traces; Langfuse asks for a login.
+
+## Deploying
+
+Push a tag on main: `git tag v0.1.0 && git push origin v0.1.0`. `.github/workflows/deploy.yml` checks that the tag's commit is on main, waits for your approval in the `production` environment, installs a pinned flyctl (checksum verified), and runs `flyctl deploy --remote-only --build-arg GIT_SHA=<commit>`.
+
+After the first deploy:
+- `curl https://<name>.fly.dev/livez` → 200; `/` shows the version history; `/v1/chat` → 503.
+- **Check that Fly overwrites `Fly-Client-IP`.** `AGENTGATE_TRUST_FLY_CLIENT_IP=true` keys rate limits on that header, which is only safe if the proxy replaces a client-sent value. Send 6 requests within a minute, each with a different forged header:
+  ```bash
+  for i in 1 2 3 4 5 6; do curl -s -o /dev/null -w '%{http_code}\n' -X POST \
+    -H "Fly-Client-IP: 10.9.9.$i" -H 'Content-Type: application/json' -d '{}' \
+    https://<name>.fly.dev/api/runs; done
+  ```
+  Expected: five 503s, then 429 (the admin limit is 5 a minute, counted before anything else). Six 503s mean the forged header was used: set `AGENTGATE_TRUST_FLY_CLIENT_IP` to `false` and redeploy.
+
+## Rollback
+
+```bash
+fly releases -a <name> --image            # the image of each release
+fly deploy -a <name> --image <previous image>
+```
+
+The database is never written by this deployment, so a rollback is only the image.
+
+## Limits
+
+- The public pages and read API have no rate limit of their own; Fly's concurrency limit (`hard_limit = 100`) is the only cap. They are cheap, paged queries.
+- One machine, in-process rate-limit counters (docs/TODO.md).
+- Trace links need a Langfuse login; the public can't open them.

@@ -1,0 +1,39 @@
+# Fly.io: the public dashboard (docs/deploy.md). Dashboard-only, read-only database role, no LLM
+# key, so a visitor can't make it spend money. Deployed by .github/workflows/deploy.yml on a v* tag.
+# Secrets are set with `fly secrets set`, never here: DATABASE_URL (the agentgate_dashboard role).
+
+app = "agentgate-dashboard"   # Fly app names are global: change it if this one is taken
+primary_region = "bom"        # put it next to the Neon database's region
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  AGENTGATE_SERVE_AGENT = "false"          # no /v1/chat, no POST /api/runs (ADR 0013, D2/D3)
+  AGENTGATE_TRUST_FLY_CLIENT_IP = "true"   # rate limits per visitor, not per Fly proxy
+  LOG_LEVEL = "INFO"
+  # LANGFUSE_PROJECT_ID = ""               # not a secret; links failing cases to their traces
+
+[http_service]
+  internal_port = 8000
+  force_https = true
+  auto_stop_machines = "off"   # D4: always on, about $4/month at 512 MB
+  auto_start_machines = true
+  min_machines_running = 1
+
+  [http_service.concurrency]
+    type = "requests"
+    soft_limit = 50
+    hard_limit = 100
+
+  # /livez never queries the database, so the health check doesn't keep Neon awake.
+  [[http_service.checks]]
+    grace_period = "15s"
+    interval = "30s"
+    method = "GET"
+    path = "/livez"
+    timeout = "5s"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "512mb"
