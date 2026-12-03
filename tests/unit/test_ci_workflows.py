@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import yaml
 
@@ -38,6 +39,7 @@ def test_no_expressions_inside_run_scripts() -> None:
         ".github/workflows/ci.yml",
         ".github/workflows/agentgate.yml",
         ".github/workflows/nightly-load.yml",
+        ".github/workflows/release.yml",
     ):
         for step in _steps(path):
             if "run" in step:
@@ -141,3 +143,27 @@ def test_the_load_test_gives_the_model_key_only_to_the_steps_that_need_it() -> N
         if "agentgate load" in s.get("run", "")
     )
     assert "--sessions 50 --concurrency 25 --yes" in load["run"]
+
+
+RELEASE_PIN = re.compile(r"^[\w.-]+/[\w./-]+@[0-9a-f]{40}$")
+
+
+def test_release_publishes_only_from_protected_environments() -> None:
+    wf = _load(".github/workflows/release.yml")
+    assert cast(dict[Any, Any], wf)[True] == {"push": {"tags": ["v*"]}}  # `on:` parses as True
+    assert wf["permissions"] == {"contents": "read"}
+    jobs = wf["jobs"]
+    assert "id-token" not in str(jobs["build"])
+    for name, env in (("testpypi", "testpypi"), ("pypi", "pypi")):
+        assert jobs[name]["environment"] == env
+        assert jobs[name]["permissions"] == {"id-token": "write"}
+    assert jobs["pypi"]["needs"] == "testpypi"  # TestPyPI first
+    uploads = [s for j in jobs.values() for s in j["steps"] if "pypi-publish" in s.get("uses", "")]
+    assert len(uploads) == 2
+    assert all("password" not in s.get("with", {}) for s in uploads)  # OIDC, no token
+
+
+def test_release_actions_are_pinned_by_commit() -> None:
+    for step in _steps(".github/workflows/release.yml"):
+        if "uses" in step:
+            assert RELEASE_PIN.match(step["uses"]), step["uses"]

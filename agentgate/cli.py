@@ -34,12 +34,13 @@ import importlib  # noqa: E402
 import logging  # noqa: E402
 import sys  # noqa: E402
 import uuid  # noqa: E402
-from collections.abc import AsyncIterator, Callable  # noqa: E402
+from collections.abc import AsyncIterator, Callable, Coroutine  # noqa: E402
 from contextlib import AbstractAsyncContextManager, asynccontextmanager  # noqa: E402
 from dataclasses import dataclass, replace  # noqa: E402
 from pathlib import Path  # noqa: E402
 from typing import Any, Literal  # noqa: E402
 
+import psycopg  # noqa: E402
 import typer  # noqa: E402
 from rich.console import Console  # noqa: E402
 from rich.progress import BarColumn, MofNCompleteColumn, Progress, TextColumn  # noqa: E402
@@ -73,6 +74,7 @@ from agentgate.gate.planted import (  # noqa: E402
 from agentgate.gate.planted import render_markdown as render_planted  # noqa: E402
 from agentgate.gate.versions import materialize  # noqa: E402
 from agentgate.load import commands as load_commands  # noqa: E402
+from agentgate.migrate import apply_gate_migrations  # noqa: E402
 from agentgate.provenance import git_sha, read_dataset  # noqa: E402
 from agentgate.reads import DecisionDetail, PostgresReader, Reader, parse_uuid  # noqa: E402
 from agentgate.reporters.json_report import GateReport, render_json  # noqa: E402
@@ -555,6 +557,10 @@ def run(
             )
         else:
             assert version is not None  # noqa: S101 - narrowed by the mode check above
+            # The version is the checkout holding agentgate.yaml: its adapter must be importable
+            # even when agentgate is a console script from a wheel (sys.path[0] is then bin/).
+            sys.path.insert(0, str(config_path.resolve().parent))
+            importlib.invalidate_caches()
             plan = _prepare(config_path, repeats=repeats, limit=limit, concurrency=concurrency)
             plans = []
             if suite in ("all", "golden"):
@@ -904,6 +910,22 @@ def report(
     when = found.created_at.isoformat(timespec="seconds")
     typer.echo(f"decision {found.decision_id} ({when})", err=True)
     typer.echo(render_markdown(found.report) if fmt == "md" else render_json(found.report))
+
+
+migrator: Callable[[str], Coroutine[Any, Any, list[str]]] = apply_gate_migrations
+
+
+@app.command("migrate")
+def migrate() -> None:
+    """Create or update the gate's tables in DATABASE_URL (runs, results, decisions)."""
+    settings = settings_factory()
+    try:
+        applied = asyncio.run(migrator(settings.database_url.get_secret_value()))
+    except psycopg.Error as exc:
+        # The class name only: a connection error can quote the URL, password included.
+        typer.echo(f"migration failed ({type(exc).__name__})", err=True)
+        raise typer.Exit(1) from None
+    typer.echo(f"applied: {', '.join(applied)}" if applied else "up to date (nothing to apply)")
 
 
 @app.command("ci-publish")
