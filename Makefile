@@ -22,8 +22,9 @@ fmt:
 	uv run ruff check --fix .
 	uv run ruff format .
 
+# A dirty tree gets no GIT_SHA: its runs couldn't be traced to a commit (POST /api/runs refuses).
 up:
-	docker compose up -d --build --wait
+	GIT_SHA=$$(test -z "$$(git status --porcelain)" && git rev-parse HEAD) docker compose up -d --build --wait
 
 down:
 	docker compose down

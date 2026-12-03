@@ -16,6 +16,7 @@ from typing import Annotated, cast
 from fastapi import Header, HTTPException, Request
 
 from agents.research_assistant.settings import Settings
+from app.settings import AppSettings
 
 API_KEY_HEADER = "X-API-Key"
 UNKNOWN_CLIENT = "unknown"
@@ -67,10 +68,38 @@ def get_app_settings(request: Request) -> Settings:
     return cast(Settings, request.app.state.settings)
 
 
+FLY_CLIENT_IP_HEADER = "Fly-Client-IP"
+
+
+def client_ip(request: Request) -> str:
+    """The client's address, for rate limiting.
+
+    Behind Fly's proxy every request comes from the proxy, so with AGENTGATE_TRUST_FLY_CLIENT_IP
+    the Fly-Client-IP header (set by the proxy) is used instead. Off by default: anywhere else the
+    header is client-controlled.
+    """
+    settings = getattr(request.app.state, "app_settings", None)
+    if isinstance(settings, AppSettings) and settings.agentgate_trust_fly_client_ip:
+        forwarded = request.headers.get(FLY_CLIENT_IP_HEADER, "").strip()
+        if forwarded:
+            return forwarded[:64]
+    return request.client.host if request.client else UNKNOWN_CLIENT
+
+
+def serves_agent(request: Request) -> bool:
+    settings = getattr(request.app.state, "app_settings", None)
+    return not isinstance(settings, AppSettings) or settings.agentgate_serve_agent
+
+
+async def require_agent(request: Request) -> None:
+    """503 on a dashboard-only server (AGENTGATE_SERVE_AGENT=false): no agent runs there."""
+    if not serves_agent(request):
+        raise HTTPException(status_code=503, detail="the agent is not served on this server")
+
+
 async def rate_limit(request: Request) -> None:
     limiter = cast(RateLimiter, request.app.state.rate_limiter)
-    client = request.client.host if request.client else UNKNOWN_CLIENT
-    retry_after = limiter.hit(client)
+    retry_after = limiter.hit(client_ip(request))
     if retry_after is not None:
         raise HTTPException(
             status_code=429,

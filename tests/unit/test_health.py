@@ -50,3 +50,13 @@ async def test_health_db_down_returns_503_without_leaking_details() -> None:
     assert resp.status_code == 503
     assert resp.json() == {"status": "degraded", "db": "error"}
     assert "secretuser" not in resp.text
+
+
+async def test_livez_does_not_touch_the_database() -> None:
+    app = create_app(run_lifespan=False)
+    app.dependency_overrides[get_pool] = lambda: _FakePool(fail=True)  # must not matter
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        resp = await client.get("/livez")
+    assert resp.status_code == 200
+    assert resp.json() == {"status": "ok"}

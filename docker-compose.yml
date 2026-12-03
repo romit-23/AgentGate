@@ -17,7 +17,11 @@ services:
       retries: 10
 
   app:
-    build: .
+    build:
+      context: .
+      args:
+        # The commit, for run provenance. `make up` sets it only when the working tree is clean.
+        GIT_SHA: ${GIT_SHA:-}
     env_file:
       - path: .env
         required: false

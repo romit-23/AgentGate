@@ -12,12 +12,12 @@ Deferred items. Each one names where it came from. Pick them up when they matter
 
 ## Found during the review fixes
 
-- **Base image CVEs:** the IDE scanner reports 8 high-severity vulnerabilities in `python:3.12-slim`. Before the Fly.io deploy (M8), pin a patched digest or evaluate a distroless/chainguard Python base, and add an image scan to CI.
+- **Base image CVEs:** M8 pinned `python:3.12-slim` by digest and added a grype scan to CI that fails on a *fixable critical* CVE. High-severity findings still pass. Bump the digest regularly, and consider a distroless/chainguard base to shrink the surface.
 
 ## From Milestone 2 (reference agent)
 
 - **Conversation history is never truncated.** Long sessions grow the prompt every turn (the per-run token budget still caps cost). Add a window or summary if sessions get long.
-- **Rate limiter is per process and keys on `request.client.host`.** Behind the Fly.io proxy (M8) every request comes from the proxy IP: read `Fly-Client-IP` / `X-Forwarded-For` from the trusted proxy only. uvicorn already honours `X-Forwarded-For` from peers listed in `FORWARDED_ALLOW_IPS` (default `127.0.0.1`), so the M8 fix is setting that env var to Fly's proxy range, or keying on `Fly-Client-IP`. (Also raised as MEDIUM in the M2 review; deferred to the deploy milestone.) With several app instances, the limit is per instance.
+- **Rate limiter is per process.** Behind Fly (M8) it keys on `Fly-Client-IP` when `AGENTGATE_TRUST_FLY_CLIENT_IP=true` (set in `fly.toml`); after the first deploy, confirm with a forged header that Fly overwrites it (docs/deploy.md). With several app instances, the limit is per instance. The public pages and read API have no rate limit of their own.
 - **One shared API key.** Anyone holding `AGENTGATE_API_KEY` can approve any session's pending email. Fine for a single-admin demo; per-user keys or signed approval tokens would be needed for real users.
 - **Per-session locks are in-process.** Two app instances could race on one session. Use a Postgres advisory lock keyed by session if we ever run more than one instance.
 - **Approval is all-or-none per turn** when the model drafts several emails at once.

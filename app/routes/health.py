@@ -30,3 +30,9 @@ async def health(pool: AsyncConnectionPool = Depends(get_pool)) -> JSONResponse:
         logger.warning("health.db_error", extra={"error_type": type(exc).__name__})
         return JSONResponse(status_code=503, content={"status": "degraded", "db": "error"})
     return JSONResponse(status_code=200, content={"status": "ok", "db": "ok"})
+
+
+@router.get("/livez")
+async def livez() -> dict[str, str]:
+    """Liveness for the platform's health check. No database query, so Neon can suspend."""
+    return {"status": "ok"}

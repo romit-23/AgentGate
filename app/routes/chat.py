@@ -18,7 +18,7 @@ from agents.research_assistant.runner import (
     RunStatus,
     SessionBusyError,
 )
-from app.security import get_app_settings, rate_limit, require_api_key
+from app.security import get_app_settings, rate_limit, require_agent, require_api_key
 
 logger = logging.getLogger(__name__)
 
@@ -32,8 +32,8 @@ ERROR_STATUS = {"llm_error": 502, "internal_error": 500}
 router = APIRouter(
     prefix="/v1/chat",
     tags=["chat"],
-    # Rate limit first, so failed key guesses count too.
-    dependencies=[Depends(rate_limit), Depends(require_api_key)],
+    # Dashboard-only servers refuse first. Then the rate limit, so failed key guesses count too.
+    dependencies=[Depends(require_agent), Depends(rate_limit), Depends(require_api_key)],
 )
 
 

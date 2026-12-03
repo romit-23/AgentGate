@@ -6,9 +6,11 @@ import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import cast
 
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
+from psycopg_pool import AsyncConnectionPool
 
 from agentgate.config import ConfigError, load_config
 from agentgate.reads import PostgresReader
@@ -25,6 +27,8 @@ from app.settings import AppSettings
 
 logger = logging.getLogger(__name__)
 STATIC_DIR = Path(__file__).resolve().parent / "static"
+READ_POOL_MAX_SIZE = 4
+READ_POOL_MAX_IDLE_S = 60.0
 
 
 def success_threshold() -> float:
@@ -36,6 +40,26 @@ def success_threshold() -> float:
         logger.warning("app.gate_config_unavailable", extra={"error": str(exc)})
         return api.DEFAULT_SUCCESS_THRESHOLD
     return cfg.scoring.success_threshold
+
+
+@asynccontextmanager
+async def open_read_pool(database_url: str) -> AsyncIterator[AsyncConnectionPool]:
+    """The dashboard-only pool. It keeps no idle connection, so a serverless Postgres (Neon) can
+    suspend, and checks each connection before use, so the first request after a suspend
+    doesn't get a dead one. Opening doesn't wait for the database: /livez must answer anyway."""
+    pool = AsyncConnectionPool(
+        database_url,
+        min_size=0,
+        max_size=READ_POOL_MAX_SIZE,
+        max_idle=READ_POOL_MAX_IDLE_S,
+        open=False,
+        check=AsyncConnectionPool.check_connection,
+    )
+    await pool.open(wait=False)
+    try:
+        yield pool
+    finally:
+        await pool.close()
 
 
 def create_app(
@@ -53,6 +77,17 @@ def create_app(
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         cfg = settings or get_settings()
         configure_logging(cfg.log_level)
+        if not cast(AppSettings, app.state.app_settings).agentgate_serve_agent:
+            # Dashboard-only: read the stored results, nothing else (no LLM key, no writes).
+            async with open_read_pool(cfg.database_url.get_secret_value()) as pool:
+                app.state.pool = pool
+                app.state.settings = cfg
+                app.state.rate_limiter = RateLimiter(limit=cfg.rate_limit_per_minute)
+                app.state.reader = PostgresReader(pool)
+                app.state.success_threshold = success_threshold()
+                logger.info("app.started", extra={"mode": "dashboard-only"})
+                yield
+            return
         check_embedding_dim(cfg)
         await migrate(cfg)
 
