@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}AgentGate · versions{% endblock %}
+{% block content %}
+<h1>Agent versions</h1>
+<p class="lede">Every version of the reference agent that AgentGate scored, and the verdict of its newest gate check. Each pull request that changes the agent runs the golden set and the security suite K times, compares them with the baseline by a paired bootstrap, and blocks the merge on a significant regression.</p>
+
+{% if trends %}
+<section aria-labelledby="trends-title">
+  <h2 id="trends-title">Trends</h2>
+  {% for t in trends %}
+  <p class="small muted">{{ t.suite }} · dataset {{ t.dataset_name }} (<span class="mono">{{ t.dataset_id[:12] }}</span>) · judge fp <span class="mono">{{ t.judge_fingerprint[:12] }}</span> · last {{ t.points | length }} completed full runs of any version, oldest first, deliberately broken test versions included. Runs scored with another dataset or judge are left out.</p>
+  <div class="trends">
+    {% for metric in trend_metrics[t.suite] %}
+    {% set values = series(t.points, metric) %}
+    {% set line = sparkline(values) %}
+    {% if line %}
+    <div class="card trend">
+      <span class="name">{{ label(metric) }}</span>
+      <span class="value">{{ fmt(metric, latest(values)) }}</span>
+      <svg viewBox="0 0 120 28" preserveAspectRatio="none" role="img" aria-label="{{ label(metric) }} over {{ line.count }} runs, from {{ fmt(metric, line.low) }} to {{ fmt(metric, line.high) }}">
+        <polyline points="{{ line.points }}"></polyline>
+      </svg>
+      <span class="range small muted">range {{ fmt(metric, line.low) }} – {{ fmt(metric, line.high) }}</span>
+    </div>
+    {% endif %}
+    {% endfor %}
+  </div>
+  {% endfor %}
+</section>
+{% endif %}
+
+{% include "_history.html" %}
+{% endblock %}

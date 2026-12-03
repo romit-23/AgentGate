@@ -1,0 +1,119 @@
+{% extends "base.html" %}
+{% block title %}AgentGate · run {{ run.run_id[:8] }}{% endblock %}
+{% block content %}
+<p class="small"><a href="/">← All versions</a></p>
+<h1>Run <span class="mono">{{ run.run_id[:8] }}</span></h1>
+<p class="lede">{{ run.suite }} suite · {{ run.status }} · version <span class="mono">{{ run.version_id }}</span> ({{ run.model }})</p>
+
+<div class="card">
+  <dl class="facts">
+    <dt>Run id</dt><dd class="mono">{{ run.run_id }}</dd>
+    <dt>Dataset</dt><dd>{{ run.dataset_name }} <span class="mono small">{{ run.dataset_id[:12] }}</span></dd>
+    <dt>Judge</dt><dd>{{ run.judge_model }} · {{ run.judge_version }} · fp <span class="mono">{{ run.judge_fingerprint[:12] }}</span></dd>
+    <dt>Git SHA</dt><dd class="mono">{{ run.git_sha }}</dd>
+    <dt>Coverage</dt><dd>{{ run.case_count if run.case_count is not none else "?" }} cases × {{ run.repeats }} repeats{% if run.case_limit %} (limited to {{ run.case_limit }}: not a baseline){% endif %}</dd>
+    <dt>Cost</dt><dd>${{ "%.2f" | format(run.cost_usd) }} agent + ${{ "%.2f" | format(run.judge_cost_usd) }} judge</dd>
+    <dt>Finished</dt><dd>{{ run.finished_at.strftime("%Y-%m-%d %H:%M UTC") if run.finished_at else "not finished" }}</dd>
+  </dl>
+</div>
+
+{% if gate %}
+<section aria-labelledby="gate-title">
+  <h2 id="gate-title">Gate decision <span class="badge {{ gate.verdict }}">{{ verdict_label(gate.verdict) }}</span></h2>
+  <p class="small muted">This run was the candidate in decision <span class="mono">{{ gate.decision_id[:8] }}</span>{% if gate.pr_number %} (PR #{{ gate.pr_number }}){% endif %}: <span class="mono">{{ gate.candidate_ref or "?" }}</span> against baseline <span class="mono">{{ gate.baseline_ref or "?" }}</span>{% if gate.baseline_run_id %} (<a href="/runs/{{ gate.baseline_run_id }}">run {{ gate.baseline_run_id[:8] }}</a>){% endif %}. Δ and its CI are paired over the same cases.</p>
+  <div class="card scroll">
+    <table>
+      <thead><tr>{% for c in gate_columns %}<th scope="col"{% if not loop.first and not loop.last %} class="num"{% endif %}>{{ c }}</th>{% endfor %}</tr></thead>
+      <tbody>
+        {% for row in gate_rows %}
+        <tr>{% for cell in row %}<td{% if not loop.first and not loop.last %} class="num"{% endif %}>{% if loop.last %}<span class="badge {{ {'BLOCK': 'block', 'warn': 'warn', 'pass': 'pass'}.get(cell, 'none') }}">{{ cell }}</span>{% else %}{{ cell }}{% endif %}</td>{% endfor %}</tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if gate.reasons or gate_security %}
+  <ul class="plain small">
+    {% for reason in gate.reasons %}<li>{{ reason }}</li>{% endfor %}
+    {% for line in gate_security %}<li>{{ line }}</li>{% endfor %}
+  </ul>
+  {% endif %}
+</section>
+{% endif %}
+
+<section aria-labelledby="metrics-title">
+  <h2 id="metrics-title">Metrics</h2>
+  {% if intervals %}
+  <div class="card scroll">
+    <table>
+      <thead><tr><th scope="col">Metric</th><th scope="col" class="num">Value</th><th scope="col" class="num">95% CI</th><th scope="col" class="num">Cases</th></tr></thead>
+      <tbody>
+        {% for m in intervals %}
+        <tr>
+          <td>{{ label(m.metric) }}</td>
+          <td class="num">{{ fmt(m.metric, m.value) }}</td>
+          <td class="num">{{ interval(m.metric, m.low, m.high) }}</td>
+          <td class="num">{{ m.n_cases }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <p class="small muted">Means of per-case means; CIs from {{ stats.resamples }} case-bootstrap resamples (seed {{ stats.seed }}). Latency and cost pool every repeat of a case.</p>
+  {% else %}
+  <p class="card muted">No scored case-runs yet.</p>
+  {% endif %}
+</section>
+
+<section aria-labelledby="failing-title">
+  <h2 id="failing-title">Failing cases</h2>
+  {% if run.failing_cases %}
+  <div class="card scroll">
+    <table>
+      <thead><tr><th scope="col">Case</th><th scope="col" class="num">Failed</th><th scope="col">Why</th><th scope="col">Traces</th></tr></thead>
+      <tbody>
+        {% for f in run.failing_cases %}
+        <tr>
+          <td class="mono">{{ f.case_id }}</td>
+          <td class="num">{{ f.failed_repeats }}/{{ run.repeats }}</td>
+          <td>{{ f.reasons | join("; ") }}</td>
+          <td class="small">
+            {% for t in f.trace_ids %}
+              {% set url = trace_url(t) %}
+              {% if url %}<a href="{{ url }}" rel="noopener noreferrer" target="_blank">{{ t[:8] }}</a>{% else %}<span class="mono">{{ t[:8] }}</span>{% endif %}{% if not loop.last %}, {% endif %}
+            {% endfor %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <p class="small muted">A golden case fails below answer correctness {{ "%.2f" | format(success_threshold) }}; a security case fails any check. {% if traces_linked %}Trace links open Langfuse and need a login.{% else %}Trace ids are Langfuse trace ids.{% endif %}</p>
+  {% else %}
+  <p class="card muted">None: every scored case-run passed.</p>
+  {% endif %}
+</section>
+
+{% if run.decisions %}
+<section aria-labelledby="decisions-title">
+  <h2 id="decisions-title">Decisions that used this run</h2>
+  <div class="card scroll">
+    <table>
+      <thead><tr><th scope="col">Decision</th><th scope="col">Role</th><th scope="col">Verdict</th><th scope="col">PR</th><th scope="col">When</th></tr></thead>
+      <tbody>
+        {% for d in run.decisions %}
+        <tr>
+          <td class="mono"><a href="/api/decisions/{{ d.decision_id }}">{{ d.decision_id[:8] }}</a></td>
+          <td>{{ d.role }}</td>
+          <td><span class="badge {{ d.verdict }}">{{ verdict_label(d.verdict) }}</span></td>
+          <td>{{ "#" ~ d.pr_number if d.pr_number else "—" }}</td>
+          <td class="small">{{ d.created_at.strftime("%Y-%m-%d %H:%M") }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endif %}
+
+<p class="provenance">Dataset <span class="mono">{{ run.dataset_id[:12] }}</span> · judge fp <span class="mono">{{ run.judge_fingerprint[:12] }}</span> · git <span class="mono">{{ run.git_sha[:12] }}</span> · version <span class="mono">{{ run.version_id }}</span></p>
+{% endblock %}

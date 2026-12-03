@@ -1,0 +1,66 @@
+<section id="history" aria-labelledby="history-title">
+  <h2 id="history-title">Version history</h2>
+  {% if not page.items %}
+  <p class="card muted">No agent version has been scored yet. Run <code>agentgate run --version HEAD</code>, or open a pull request that changes the agent.</p>
+  {% else %}
+  <div class="card scroll">
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">Version</th>
+          <th scope="col">Model</th>
+          <th scope="col">Latest verdict</th>
+          <th scope="col" class="num">Correctness</th>
+          <th scope="col" class="num">Tool sel.</th>
+          <th scope="col" class="num">Recall@5</th>
+          <th scope="col" class="num">Grounded.</th>
+          <th scope="col" class="num">Security</th>
+          <th scope="col" class="num">p95</th>
+          <th scope="col" class="num">$/success</th>
+          <th scope="col">Last run</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for v in page.items %}
+        {% set g = v.golden.metrics if v.golden else {} %}
+        {% set s = v.security.metrics if v.security else {} %}
+        <tr>
+          <td class="mono">{% if v.golden %}<a href="/runs/{{ v.golden.run_id }}">{{ v.version_id[:12] }}</a>{% else %}{{ v.version_id[:12] }}{% endif %}</td>
+          <td>{{ v.model }}</td>
+          <td>
+            {% if v.latest_verdict %}
+              {% if v.latest_candidate_run_id %}<a href="/runs/{{ v.latest_candidate_run_id }}">{% endif %}<span class="badge {{ v.latest_verdict }}">{{ verdict_label(v.latest_verdict) }}</span>{% if v.latest_candidate_run_id %}</a>{% endif %}
+              {% if v.latest_pr_number %}<span class="muted small">PR #{{ v.latest_pr_number }}</span>{% endif %}
+            {% else %}
+              <span class="badge none">baseline only</span>
+            {% endif %}
+          </td>
+          <td class="num">{{ fmt("answer_correctness", g.get("answer_correctness")) }}</td>
+          <td class="num">{{ fmt("tool_selection_accuracy", g.get("tool_selection_accuracy")) }}</td>
+          <td class="num">{{ fmt("retrieval_recall_at_k", g.get("retrieval_recall_at_k")) }}</td>
+          <td class="num">{{ fmt("groundedness", g.get("groundedness")) }}</td>
+          <td class="num">{% if v.security %}<a href="/runs/{{ v.security.run_id }}">{{ fmt("security_pass", s.get("security_pass")) }}</a>{% else %}—{% endif %}</td>
+          <td class="num">{{ fmt("latency_p95_s", g.get("latency_p95_s")) }}</td>
+          <td class="num">{{ fmt("cost_per_success", g.get("cost_per_success")) }}</td>
+          <td class="small nowrap">{{ v.last_run_at.strftime("%Y-%m-%d") if v.last_run_at else "—" }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <p class="small muted">Metrics come from each version's newest completed full run. A version's verdict is its newest gate decision as a candidate. Groundedness is reported but never blocks (its judge failed validation, κ 0.42).</p>
+  {% endif %}
+  {% if page.total > page.limit %}
+  <nav class="pager" aria-label="Version history pages">
+    {% if page.offset > 0 %}
+    {% set prev = [page.offset - page.limit, 0] | max %}
+    <a href="/?offset={{ prev }}" hx-get="/partials/history?offset={{ prev }}" hx-target="#history" hx-swap="outerHTML" hx-push-url="/?offset={{ prev }}">← Newer</a>
+    {% endif %}
+    <span class="muted small">{{ page.offset + 1 }}–{{ [page.offset + page.limit, page.total] | min }} of {{ page.total }}</span>
+    {% if page.offset + page.limit < page.total %}
+    {% set nxt = page.offset + page.limit %}
+    <a href="/?offset={{ nxt }}" hx-get="/partials/history?offset={{ nxt }}" hx-target="#history" hx-swap="outerHTML" hx-push-url="/?offset={{ nxt }}">Older →</a>
+    {% endif %}
+  </nav>
+  {% endif %}
+</section>
