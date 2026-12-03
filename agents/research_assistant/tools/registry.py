@@ -1,7 +1,8 @@
 """Tool specs (OpenAI function format) and the dispatcher that runs a model's tool call.
 
 Tool arguments come from the model and are untrusted: each tool parses them with a strict
-pydantic model here, right before the side effect, whatever the prompt says.
+pydantic model here, right before the side effect, whatever the prompt says. (This sentence was
+added by a demo PR: a comment-only change, so a new version_id with the same behaviour.)
 """
 
 from __future__ import annotations
