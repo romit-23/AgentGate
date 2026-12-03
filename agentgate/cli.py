@@ -268,6 +268,7 @@ class RunPlan:
     agent_root: Path
     suite: Suite = "golden"
     system_prompt: str | None = None
+    run_id: str | None = None  # set by POST /api/runs, so it can answer before the run starts
 
 
 def _prepare(
@@ -357,7 +358,7 @@ def scorer_factory(plan: RunPlan) -> CaseScorer:
 def _header(plan: RunPlan, version: AgentVersion) -> RunHeader:
     cfg = plan.config
     return RunHeader(
-        run_id=str(uuid.uuid4()),
+        run_id=plan.run_id or str(uuid.uuid4()),
         version=version,
         dataset_id=plan.dataset_hash,
         dataset_name=f"{plan.dataset_path.parent.name}/{plan.dataset_path.stem}",
@@ -519,6 +520,9 @@ def run(
         "all", "--suite", help="--version only: all (golden, then security), golden or security."
     ),
     verbose: bool = typer.Option(False, "--verbose", help="Log progress events to stderr."),
+    run_id: str | None = typer.Option(
+        None, "--run-id", hidden=True, help="Use this run id (uuid); one suite only."
+    ),
 ) -> None:
     """Score one version (--version) or gate a candidate against a baseline."""
     logging.basicConfig(level=logging.INFO if verbose else logging.WARNING, stream=sys.stderr)
@@ -530,6 +534,9 @@ def run(
         raise typer.Exit(2)
     if suite not in SUITE_CHOICES or (gate_mode and suite != "all"):
         typer.echo("--suite takes all, golden or security, and only with --version", err=True)
+        raise typer.Exit(2)
+    if run_id is not None and (gate_mode or suite == "all" or parse_uuid(run_id) is None):
+        typer.echo("--run-id takes a uuid, with --version and one --suite", err=True)
         raise typer.Exit(2)
     try:
         if baseline is not None and candidate is not None:
@@ -554,6 +561,8 @@ def run(
                 plans.append(plan)
             if suite == "security" or (suite == "all" and plan.config.security_suite is not None):
                 plans.append(_security_plan(plan))
+            if run_id is not None:
+                plans = [replace(p, run_id=parse_uuid(run_id)) for p in plans]
             code = asyncio.run(_execute(console, plans, version))
     except ConfigError as exc:
         typer.echo(f"config error: {exc}", err=True)

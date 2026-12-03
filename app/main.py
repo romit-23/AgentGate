@@ -19,7 +19,7 @@ from agents.research_assistant.llm import ChatModel
 from agents.research_assistant.settings import Settings, get_settings
 from app.headers import SecurityHeaders
 from app.logging import configure_logging
-from app.routes import api, chat, dashboard, health
+from app.routes import admin, api, chat, dashboard, health
 from app.security import RateLimiter
 from app.settings import AppSettings
 
@@ -81,6 +81,7 @@ def create_app(
     app.include_router(health.router)
     app.include_router(chat.router)
     app.include_router(api.router)
+    app.include_router(admin.router)
     app.include_router(dashboard.router)
     return app
 

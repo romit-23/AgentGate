@@ -166,3 +166,41 @@ def test_full_run_has_no_case_limit(fakes: dict[str, Any]) -> None:
     header = fakes["store"].headers[0]
     assert header.case_limit is None
     assert header.run_case_count == 50
+
+
+def test_run_id_is_used_for_a_single_suite(fakes: dict[str, Any]) -> None:
+    rid = "5e2b6c1a-0000-4000-8000-000000000001"
+    result = _invoke(
+        "--version",
+        "HEAD",
+        "--repeats",
+        "1",
+        "--limit",
+        "2",
+        "--suite",
+        "golden",
+        "--run-id",
+        rid.upper(),
+    )
+    assert result.exit_code == 0, result.output
+    assert fakes["store"].headers[0].run_id == rid
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ("--version", "HEAD", "--run-id", "5e2b6c1a-0000-4000-8000-000000000001"),  # both suites
+        ("--version", "HEAD", "--suite", "golden", "--run-id", "nope"),
+        ("--baseline", "a", "--candidate", "b", "--run-id", "5e2b6c1a-0000-4000-8000-000000000001"),
+    ],
+)
+def test_run_id_misuse(fakes: dict[str, Any], args: tuple[str, ...]) -> None:
+    result = _invoke(*args)
+    assert result.exit_code == 2
+    assert "--run-id" in result.output
+    assert fakes["store"].headers == []
+
+
+def test_run_id_is_hidden() -> None:
+    result = CliRunner().invoke(cli.app, ["run", "--help"])
+    assert "--run-id" not in result.output
