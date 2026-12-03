@@ -12,6 +12,8 @@
 - `agentgate compare --baseline-run <id> --candidate-run <id>`: the gate on two stored runs
   (plus, optionally, their security runs).
   Gate exit codes: 0 pass (warnings included), 1 block, 2 no verdict or configuration error.
+- `agentgate report --run <id> --format md|json`: print the stored gate decision that judged a
+  run (newest, as candidate first), without recomputing it. Exit 0, or 2 if there is none.
 - `agentgate ci-publish`: in CI, post the gate's report as ONE PR comment and an `AgentGate`
   check run (ADR 0007). Exit 1 on block (or warn with --fail-on-warn) or if posting failed.
 - `agentgate judge-sample | judge-label | judge-validate`: check the judge against human labels.
@@ -72,6 +74,7 @@ from agentgate.gate.planted import render_markdown as render_planted  # noqa: E4
 from agentgate.gate.versions import materialize  # noqa: E402
 from agentgate.load import commands as load_commands  # noqa: E402
 from agentgate.provenance import git_sha, read_dataset  # noqa: E402
+from agentgate.reads import DecisionDetail, PostgresReader, Reader, parse_uuid  # noqa: E402
 from agentgate.reporters.json_report import GateReport, render_json  # noqa: E402
 from agentgate.reporters.markdown import render_markdown  # noqa: E402
 from agentgate.runner import EvalRunner, RunSummary  # noqa: E402
@@ -136,6 +139,13 @@ async def gate_store_factory(database_url: str) -> AsyncIterator[GateStore]:
     async with open_store(database_url) as store:
         await ensure_schema(store)
         yield store
+
+
+@asynccontextmanager
+async def reader_factory(database_url: str) -> AsyncIterator[Reader]:
+    async with open_store(database_url) as store:
+        await ensure_schema(store)
+        yield PostgresReader(store.pool)
 
 
 settings_factory: Callable[[], GateSettings] = GateSettings
@@ -854,6 +864,37 @@ def compare(
         typer.echo(f"config error: {exc}", err=True)
         raise typer.Exit(2) from None
     raise typer.Exit(code)
+
+
+@app.command("report")
+def report(
+    run_id: str = typer.Option(..., "--run", help="Stored run id (uuid), golden or security."),
+    fmt: str = typer.Option("md", "--format", help="md (the PR comment) or json."),
+) -> None:
+    """Print the stored gate decision for a run (no agent or judge calls)."""
+    if fmt not in ("md", "json"):
+        typer.echo(f"--format must be md or json, not {fmt!r}", err=True)
+        raise typer.Exit(2)
+    if parse_uuid(run_id) is None:
+        typer.echo(f"not a run id: {run_id!r} (use the full uuid)", err=True)
+        raise typer.Exit(2)
+
+    async def go() -> DecisionDetail | None:
+        settings = settings_factory()
+        async with reader_factory(settings.database_url.get_secret_value()) as reader:
+            return await reader.decision_for_run(run_id)
+
+    try:
+        found = asyncio.run(go())
+    except ConfigError as exc:
+        typer.echo(f"config error: {exc}", err=True)
+        raise typer.Exit(2) from None
+    if found is None:
+        typer.echo(f"no gate decision for run {run_id} (unknown run, or never compared)", err=True)
+        raise typer.Exit(2)
+    when = found.created_at.isoformat(timespec="seconds")
+    typer.echo(f"decision {found.decision_id} ({when})", err=True)
+    typer.echo(render_markdown(found.report) if fmt == "md" else render_json(found.report))
 
 
 @app.command("ci-publish")
