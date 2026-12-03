@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import hashlib
+import os
+import re
 import subprocess
 from pathlib import Path
 
@@ -12,6 +14,8 @@ from agentgate.adapters.base import Case
 from agentgate.config import ConfigError
 
 GIT_TIMEOUT_S = 10
+GIT_SHA_ENV = "AGENTGATE_GIT_SHA"  # set at image build time; used only when git is unavailable
+FULL_SHA = re.compile(r"^[0-9a-f]{40}$")
 
 
 def dataset_hash(path: Path) -> str:
@@ -70,6 +74,8 @@ def git_sha(repo: Path) -> str:
     """HEAD commit, with `-dirty` when the working tree has uncommitted changes."""
     head = run_git(repo, "rev-parse", "HEAD")
     if not head:
-        return "unknown"
+        # No git (the container image): the SHA baked in at build time, if any.
+        baked = os.environ.get(GIT_SHA_ENV, "").strip().lower()
+        return baked if FULL_SHA.fullmatch(baked) else "unknown"
     status = run_git(repo, "status", "--porcelain")
     return head.strip() + ("-dirty" if status else "")

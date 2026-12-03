@@ -64,3 +64,14 @@ def test_read_dataset_hashes_exactly_the_bytes_it_parsed() -> None:
     digest, cases = read_dataset(GOLDEN)
     assert digest == dataset_hash(GOLDEN)
     assert len(cases) == 50
+
+
+def test_git_sha_falls_back_to_the_baked_in_sha(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("AGENTGATE_GIT_SHA", "AB" * 20)
+    assert git_sha(tmp_path) == "ab" * 20  # no git repo here
+    monkeypatch.setenv("AGENTGATE_GIT_SHA", "not-a-sha")
+    assert git_sha(tmp_path) == "unknown"
+    monkeypatch.setenv("AGENTGATE_GIT_SHA", "ab" * 20)
+    assert git_sha(REPO) != "ab" * 20  # a real checkout always wins

@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 from urllib.parse import quote, urlparse
 
-from pydantic import field_validator
+from pydantic import SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 PROJECT_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
@@ -19,6 +19,8 @@ TRACE_ID = re.compile(r"^[A-Za-z0-9_-]{1,128}$")
 class AppSettings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore", env_ignore_empty=True)
 
+    # POST /api/runs. Unset: that endpoint answers 503 (the public deployment leaves it unset).
+    agentgate_admin_key: SecretStr | None = None
     langfuse_host: str = "https://cloud.langfuse.com"
     # Not a secret. Set it to link failing cases to their Langfuse traces (a login is needed).
     langfuse_project_id: str | None = None
