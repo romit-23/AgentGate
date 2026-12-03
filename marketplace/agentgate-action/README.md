@@ -1,0 +1,81 @@
+# AgentGate release gate
+
+A GitHub Action that stops a pull request from merging when it makes your LLM agent worse. On every PR that changes the agent, it scores the PR's version and the base's version on your golden dataset (and optionally an adversarial security suite), several repeats each. It compares the two with a paired bootstrap and posts **one updating PR comment** and an **`AgentGate` check**: ❌ block, ⚠️ warn, ✅ pass, or neutral when nothing could be compared.
+
+It blocks only on a statistically significant regression in answer quality, tool use, retrieval, safety, cost or latency, against thresholds you set. It doesn't certify that your agent is safe: it reports pass rates on the suite you give it.
+
+This repository only lists the action on the Marketplace. The implementation, docs and issues are in [romit-23/AgentGate](https://github.com/romit-23/AgentGate).
+
+## What your repository needs
+
+1. **A uv project that lists the gate:** `uv add --dev agentgate-ci`. The action runs `uv sync --frozen`, then `uv run agentgate …`.
+2. **An adapter:** a class implementing AgentGate's `AgentAdapter` protocol (`load_version`, `run` → trajectory), importable from your repository's root.
+3. **`agentgate.yaml`** at the root: the adapter's import path, the dataset, the judge model, repeats, per-metric thresholds and a per-run budget. See the reference config in the AgentGate repository.
+4. **A golden dataset** (JSONL, one case per line: `id`, `input`, `expected_answer`, `expected_tools`, …) and, optionally, a security suite.
+5. **Secrets:** an LLM key (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY` or `GEMINI_API_KEY`) and, optionally, `AGENTGATE_DATABASE_URL`, a persistent Postgres that caches baseline runs. Without it each push re-scores the base too, which roughly doubles the cost.
+
+## Usage
+
+```yaml
+# .github/workflows/agentgate.yml
+name: AgentGate
+on:
+  pull_request:
+
+permissions:
+  contents: read
+  pull-requests: write   # the PR comment
+  checks: write          # the AgentGate check
+
+concurrency:
+  group: agentgate-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    services:
+      db:   # used when AGENTGATE_DATABASE_URL isn't set
+        image: postgres:16
+        env:
+          POSTGRES_USER: agentgate
+          POSTGRES_PASSWORD: agentgate
+          POSTGRES_DB: agentgate
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U agentgate -d agentgate"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+    env:
+      DATABASE_URL: ${{ secrets.AGENTGATE_DATABASE_URL || 'postgresql://agentgate:agentgate@localhost:5432/agentgate' }}
+      OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+    steps:
+      - uses: romit-23/agentgate-action@v0.1.0
+        with:
+          paths: my_agent/ prompts/   # what counts as "the agent"
+```
+
+The action checks out the PR's **base** itself and runs the gate from there, so a PR can't change the config, dataset or thresholds that judge it. Forked PRs are skipped, with a notice, because they don't receive secrets.
+
+## Inputs
+
+| Input | Default | |
+|---|---|---|
+| `config` | `agentgate.yaml` | Path to the config, read from the base. |
+| `paths` | `agents/` | Pathspecs that make up the agent. A PR that doesn't touch them gets a green check at no cost. |
+| `repeats` | from the config | Override the repeats. |
+| `fail-on-warn` | `false` | Fail the check on WARN too. |
+| `install-command` | `uv sync --frozen` | Installs agentgate and your agent. |
+| `setup-command` | `uv run agentgate migrate` | Prepares the database: the gate's tables, plus your agent's own setup if it needs any (append with `&&`). Empty to skip. |
+| `python-version` | `3.12` | |
+| `github-token` | `github.token` | Needs `pull-requests: write` and `checks: write`. |
+
+Outputs: `skipped`, `agent-changed`, `gate-exit-code` (0 pass or warn, 1 block, 2 no verdict).
+
+## Cost
+
+You pay your model provider for the agent and judge calls on PRs that change the agent: roughly *(cases × repeats × 2 versions)* agent runs plus judge calls, less when the baseline is cached. The run stops before it starts if the estimate exceeds the budget in `agentgate.yaml`.
+
+## License
+
+MIT

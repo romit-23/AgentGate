@@ -47,3 +47,8 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.base.sha }}
       - uses: ./action
+        with:
+          # This repo's agent: all migrations (KB, outbox and the gate's tables), then the KB.
+          setup-command: >-
+            uv run python -m agents.research_assistant.db &&
+            uv run python -m agents.research_assistant.kb.ingest

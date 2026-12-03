@@ -24,11 +24,16 @@ inputs:
     description: Fail the check when the verdict is WARN (a regression that isn't significant).
     default: "false"
   install-command:
-    description: Installs agentgate AND your agent's dependencies in the base checkout.
+    description: >-
+      Installs agentgate AND your agent's dependencies in the base checkout. The default fits a uv
+      project that lists agentgate-ci (e.g. `uv add --dev agentgate-ci`); the gate then runs as
+      `uv run agentgate`.
     default: uv sync --frozen
   setup-command:
-    description: Prepares the database (migrations, knowledge base). Empty to skip.
-    default: uv run python -m agents.research_assistant.db && uv run python -m agents.research_assistant.kb.ingest
+    description: >-
+      Prepares the database before the gate runs: the gate's tables, plus anything your agent needs
+      (its own migrations, a knowledge base). Empty to skip.
+    default: uv run agentgate migrate
   python-version:
     description: Python version for uv.
     default: "3.12"

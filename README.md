@@ -142,7 +142,7 @@ In this repository the workflow uses the local copy (`uses: ./action`) after che
 | Name | Required | What for |
 |---|---|---|
 | `OPENAI_API_KEY` | yes | the agent, the judge and the embeddings (or `GEMINI_API_KEY` / `ANTHROPIC_API_KEY`, matching the models in your config) |
-| `AGENTGATE_DATABASE_URL` | no | a persistent Postgres with pgvector (e.g. Neon). Baselines are cached there, so a push costs ~$2.10 instead of ~$4.40 |
+| `AGENTGATE_DATABASE_URL` | no | a persistent Postgres (e.g. Neon; the gate's tables need no extension, this repo's agent needs pgvector). Baselines are cached there, so a push costs ~$2.10 instead of ~$4.40 |
 | `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` | no | traces of every gate run |
 
 **Things to know:**
@@ -151,7 +151,7 @@ In this repository the workflow uses the local copy (`uses: ./action`) after che
 - **The candidate's code runs in CI with your LLM key.** Only PRs from branches in your repository are gated.
 - **Don't add a `paths:` filter to the workflow.** Once a fix commit reverts the agent change, that filter stops the workflow from running, and the PR's new head never gets an AgentGate check. The action's `paths` input does the filtering instead.
 - **Cost:** about $2 per push that changes the agent with a persistent database, about $4 without one, and $0 for every other PR. Each version is capped by `budget.max_usd_per_gate_run`.
-- **Outside this repository:** AgentGate isn't on PyPI yet. Add it to your project with `uv add git+https://github.com/romit-23/AgentGate` so `install-command` (default `uv sync --frozen`) installs it. Set `setup-command` to whatever prepares your agent's data; the default migrates and ingests this repo's reference KB.
+- **Outside this repository:** make your project a uv project that lists the gate, `uv add --dev agentgate-ci` (the package is ready but not uploaded yet; until it is, `uv add --dev git+https://github.com/romit-23/AgentGate`), so `install-command` (default `uv sync --frozen`) installs it. `setup-command` defaults to `uv run agentgate migrate`, which creates the gate's tables; append your agent's own setup with `&&`. This repository passes its agent's migrations and KB ingest explicitly. The Marketplace listing is prepared in [docs/marketplace.md](docs/marketplace.md).
 - **Dependencies come from the base.** A PR that adds a package to the agent gets no verdict until the dependency is on the base branch.
 - Make **AgentGate** a required check under Settings → Branches to enforce the gate. A neutral (no verdict) check doesn't block merging.
 - Design: [ADR 0007](docs/decisions/0007-ci-integration.md).
