@@ -26,7 +26,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from agentgate.provenance import git_sha
 from agentgate.settings import GateSettings
-from app.security import UNKNOWN_CLIENT, RateLimiter
+from app.security import RateLimiter, client_ip, serves_agent
 from app.settings import AppSettings
 
 logger = logging.getLogger(__name__)
@@ -112,8 +112,7 @@ async def admin_rate_limit(request: Request) -> None:
     if limiter is None:
         limiter = RateLimiter(limit=ADMIN_REQUESTS_PER_MINUTE)
         request.app.state.admin_rate_limiter = limiter
-    client = request.client.host if request.client else UNKNOWN_CLIENT
-    if cast(RateLimiter, limiter).hit(client) is not None:
+    if cast(RateLimiter, limiter).hit(client_ip(request)) is not None:
         raise HTTPException(status_code=429, detail="rate limit exceeded")
 
 
@@ -123,7 +122,7 @@ async def require_admin_key(
 ) -> None:
     settings = getattr(request.app.state, "app_settings", None)
     expected = settings.agentgate_admin_key if isinstance(settings, AppSettings) else None
-    if expected is None or not expected.get_secret_value():
+    if expected is None or not expected.get_secret_value() or not serves_agent(request):
         raise HTTPException(status_code=503, detail="run trigger is disabled on this server")
     supplied = (x_admin_key or "").encode("utf-8")
     if not hmac.compare_digest(supplied, expected.get_secret_value().encode("utf-8")):

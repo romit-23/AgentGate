@@ -25,6 +25,23 @@ jobs:
       - run: make lint
       - run: make test   # no network: tests/unit/conftest.py blocks every non-loopback socket
 
+  image-scan:
+    # The deployable image (docs/deploy.md). Fails on a critical CVE that has a fix: bump the
+    # pinned base digest in the Dockerfile. Grype, not Trivy: Trivy's actions were hijacked in
+    # March 2026 (CVE-2026-33634). Pinned by commit.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build --build-arg GIT_SHA="$GITHUB_SHA" -t agentgate:ci .
+      - uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6  # v7.4.3
+        with:
+          image: agentgate:ci
+          fail-build: true
+          severity-cutoff: critical
+          only-fixed: true
+          output-format: table
+
   integration:
     runs-on: ubuntu-latest
     timeout-minutes: 15

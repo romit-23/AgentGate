@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import httpx
 import pytest
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, Request
 from pydantic import SecretStr
 
 from agents.research_assistant.settings import Settings
@@ -106,3 +106,53 @@ async def test_rate_limit_counts_unauthenticated_requests() -> None:
     for _ in range(2):
         await _get(app, {"X-API-Key": "guess"})
     assert (await _get(app, {"X-API-Key": "k"})).status_code == 429
+
+
+def _ip_app(trust: bool) -> FastAPI:
+    from app.security import client_ip
+    from app.settings import AppSettings
+
+    app = FastAPI()
+    app.state.app_settings = AppSettings(_env_file=None, agentgate_trust_fly_client_ip=trust)
+
+    @app.get("/ip")
+    async def ip(request: Request) -> dict[str, str]:
+        return {"ip": client_ip(request)}
+
+    return app
+
+
+async def _ip(app: FastAPI, headers: dict[str, str] | None = None) -> str:
+    transport = httpx.ASGITransport(app=app, client=("10.0.0.1", 1234))
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        resp = await client.get("/ip", headers=headers)
+    return str(resp.json()["ip"])
+
+
+async def test_fly_client_ip_is_ignored_unless_trusted() -> None:
+    assert await _ip(_ip_app(False), {"Fly-Client-IP": "1.2.3.4"}) == "10.0.0.1"
+
+
+async def test_fly_client_ip_is_used_when_trusted() -> None:
+    app = _ip_app(True)
+    assert await _ip(app, {"Fly-Client-IP": " 1.2.3.4 "}) == "1.2.3.4"
+    assert await _ip(app) == "10.0.0.1"  # header missing: the peer address
+    assert len(await _ip(app, {"Fly-Client-IP": "x" * 500})) == 64  # bounded key size
+
+
+async def test_require_agent_refuses_on_a_dashboard_only_server() -> None:
+    from app.security import require_agent
+    from app.settings import AppSettings
+
+    app = FastAPI()
+
+    @app.get("/x", dependencies=[Depends(require_agent)])
+    async def x() -> dict[str, bool]:
+        return {"ok": True}
+
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        app.state.app_settings = AppSettings(_env_file=None, agentgate_serve_agent=False)
+        assert (await client.get("/x")).status_code == 503
+        app.state.app_settings = AppSettings(_env_file=None)
+        assert (await client.get("/x")).status_code == 200
