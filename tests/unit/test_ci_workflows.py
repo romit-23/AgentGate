@@ -40,6 +40,7 @@ def test_no_expressions_inside_run_scripts() -> None:
         ".github/workflows/ci.yml",
         ".github/workflows/agentgate.yml",
         ".github/workflows/nightly-load.yml",
+        ".github/workflows/release.yml",
         ".github/workflows/deploy.yml",
     ):
         for step in _steps(path):
@@ -190,3 +191,24 @@ def test_dockerfile_base_images_are_pinned_by_digest() -> None:
     assert len(images) == 2
     assert all(re.search(r"@sha256:[0-9a-f]{64}$", image) for image in images), images
     assert "USER appuser" in text
+
+
+def test_release_publishes_only_from_protected_environments() -> None:
+    wf = _load(".github/workflows/release.yml")
+    assert cast(dict[Any, Any], wf)[True] == {"push": {"tags": ["v*"]}}  # `on:` parses as True
+    assert wf["permissions"] == {"contents": "read"}
+    jobs = wf["jobs"]
+    assert "id-token" not in str(jobs["build"])
+    for name, env in (("testpypi", "testpypi"), ("pypi", "pypi")):
+        assert jobs[name]["environment"] == env
+        assert jobs[name]["permissions"] == {"id-token": "write"}
+    assert jobs["pypi"]["needs"] == "testpypi"  # TestPyPI first
+    uploads = [s for j in jobs.values() for s in j["steps"] if "pypi-publish" in s.get("uses", "")]
+    assert len(uploads) == 2
+    assert all("password" not in s.get("with", {}) for s in uploads)  # OIDC, no token
+
+
+def test_release_actions_are_pinned_by_commit() -> None:
+    for step in _steps(".github/workflows/release.yml"):
+        if "uses" in step:
+            assert SHA_PIN.match(step["uses"]), step["uses"]

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -204,3 +205,13 @@ def test_run_id_misuse(fakes: dict[str, Any], args: tuple[str, ...]) -> None:
 def test_run_id_is_hidden() -> None:
     result = CliRunner().invoke(cli.app, ["run", "--help"])
     assert "--run-id" not in result.output
+
+
+def test_run_version_puts_the_checkout_on_sys_path(
+    fakes: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A wheel-installed console script must still import the repo's adapter (PR 5)."""
+    monkeypatch.setattr(sys, "path", list(sys.path))  # restored after the test
+    result = _invoke("--version", "HEAD", "--repeats", "1", "--limit", "1", "--suite", "golden")
+    assert result.exit_code == 0, result.output
+    assert sys.path[0] == str(Path("agentgate.yaml").resolve().parent)

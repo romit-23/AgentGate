@@ -42,6 +42,56 @@ jobs:
           only-fixed: true
           output-format: table
 
+  package:
+    # The wheel as an outside user gets it: the gate only, installed in a clean venv outside the
+    # repo, creating its tables in an empty database.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      db:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: agentgate
+          POSTGRES_PASSWORD: agentgate   # throwaway CI database
+          POSTGRES_DB: agentgate
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U agentgate -d agentgate"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+    env:
+      DATABASE_URL: postgresql://agentgate:agentgate@localhost:5432/agentgate
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+      - run: uv build
+      - name: The wheel holds the gate only
+        run: |
+          python3 - <<'EOF'
+          import glob, zipfile
+          (wheel,) = glob.glob("dist/*.whl")
+          names = zipfile.ZipFile(wheel).namelist()
+          tops = {n.split("/")[0] for n in names if not n.split("/")[0].endswith(".dist-info")}
+          assert tops == {"agentgate"}, tops
+          assert "agentgate/sql/0005_gate_decisions.sql" in names
+          EOF
+      - name: Install it in a clean venv
+        run: |
+          uv venv --python 3.12 "$RUNNER_TEMP/clean"
+          uv pip install --python "$RUNNER_TEMP/clean/bin/python" dist/*.whl
+      - name: CLI, imports and migrations, outside the repo
+        run: |
+          cd "$RUNNER_TEMP"
+          bin="$RUNNER_TEMP/clean/bin"
+          "$bin/agentgate" --help > /dev/null
+          for module in agents app; do
+            if "$bin/python" -c "import $module" 2>/dev/null; then echo "$module is importable"; exit 1; fi
+          done
+          "$bin/agentgate" migrate | tee first.txt
+          grep -q "applied: 0003_eval_runs, 0004_eval_run_scope, 0005_gate_decisions" first.txt
+          "$bin/agentgate" migrate | grep -q "up to date"
+
   integration:
     runs-on: ubuntu-latest
     timeout-minutes: 15
