@@ -1,0 +1,74 @@
+# GitHub Marketplace listing for AgentGate. This file is the root action.yml of the separate
+# repository romit-23/agentgate-action (the Marketplace needs action.yml at a repository's root,
+# and AgentGate's own repo has its action in action/). It only forwards: the implementation stays
+# in romit-23/AgentGate/action, at the tag below. Keep the inputs, defaults and outputs identical
+# to that action.yml (tests/unit/test_marketplace_action.py in AgentGate checks it).
+name: AgentGate release gate
+description: >-
+  Release gate for LLM agents: scores the PR's agent against its base on a golden dataset and a
+  security suite, posts ONE updating PR comment and an AgentGate check (block / warn / pass /
+  neutral).
+author: romit-23
+branding:
+  icon: shield
+  color: blue
+
+inputs:
+  config:
+    description: Path to agentgate.yaml (read from the PR's BASE, so a PR can't loosen its own gate).
+    default: agentgate.yaml
+  repeats:
+    description: Override the repeats in agentgate.yaml (empty = use the config).
+    default: ""
+  paths:
+    description: >-
+      Space-separated git pathspecs that make up the agent. A PR that doesn't change them (compared
+      with its base) gets a green check and no gate run.
+    default: agents/
+  fail-on-warn:
+    description: Fail the check when the verdict is WARN (a regression that isn't significant).
+    default: "false"
+  install-command:
+    description: >-
+      Installs agentgate AND your agent's dependencies in the base checkout. The default fits a uv
+      project that lists agentgate-ci (e.g. `uv add --dev agentgate-ci`); the gate then runs as
+      `uv run agentgate`.
+    default: uv sync --frozen
+  setup-command:
+    description: >-
+      Prepares the database before the gate runs: the gate's tables, plus anything your agent needs
+      (its own migrations, a knowledge base). Empty to skip.
+    default: uv run agentgate migrate
+  python-version:
+    description: Python version for uv.
+    default: "3.12"
+  github-token:
+    description: Token for the PR comment and the check run (needs pull-requests and checks write).
+    default: ${{ github.token }}
+
+outputs:
+  skipped:
+    description: "'true' when the gate was skipped (forked PR or no LLM key)."
+    value: ${{ steps.agentgate.outputs.skipped }}
+  agent-changed:
+    description: "'true' when the PR changes the agent's paths."
+    value: ${{ steps.agentgate.outputs.agent-changed }}
+  gate-exit-code:
+    description: agentgate's exit code (0 pass/warn, 1 block, 2 no verdict or config error).
+    value: ${{ steps.agentgate.outputs.gate-exit-code }}
+
+runs:
+  using: composite
+  steps:
+    - id: agentgate
+      uses: romit-23/AgentGate/action@v0.1.0
+      with:
+        config: ${{ inputs.config }}
+        repeats: ${{ inputs.repeats }}
+        paths: ${{ inputs.paths }}
+        fail-on-warn: ${{ inputs.fail-on-warn }}
+        install-command: ${{ inputs.install-command }}
+        setup-command: ${{ inputs.setup-command }}
+        python-version: ${{ inputs.python-version }}
+        # Passed explicitly: a nested action's default would be evaluated in its own context.
+        github-token: ${{ inputs.github-token }}

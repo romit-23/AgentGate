@@ -1,0 +1,22 @@
+# Listing AgentGate on the GitHub Marketplace
+
+The Marketplace only lists actions whose `action.yml` is at the root of a public repository with no workflow files. AgentGate's action lives in `action/` here, next to the code it runs. So the listing is a second, tiny repository, `romit-23/agentgate-action`, whose root `action.yml` forwards every input to `romit-23/AgentGate/action@<tag>`. There is one implementation, in this repository.
+
+The files for that repository are in [`marketplace/agentgate-action/`](../marketplace/agentgate-action/): `action.yml`, `README.md`, `LICENSE`. `tests/unit/test_marketplace_action.py` keeps the wrapper's inputs, defaults and outputs identical to `action/action.yml`, checks that each one is forwarded, and checks that the pinned tag matches the package version.
+
+## Owner steps (none done yet)
+
+1. **Tag this repository** so the wrapper has something to point at: `v0.1.0` on main. That tag also starts `release.yml` and `deploy.yml`, each waiting for its own approval (docs/deploy.md); reject what you don't want yet.
+2. **Account:** two-factor authentication on, and the GitHub Marketplace Developer Agreement accepted (asked for on the first publish).
+3. **Name:** the listing name (`name:` in the wrapper, "AgentGate release gate") must not match an existing Marketplace action, user or organization. Search the Marketplace first and rename if needed.
+4. **Create `romit-23/agentgate-action`** (public), copy in the three files from `marketplace/agentgate-action/`, commit, and push. Add no workflow files: the Marketplace rejects repositories that have them.
+5. **Release it:** create a release `v0.1.0` and tick "Publish this Action to the GitHub Marketplace". Pick categories (Continuous integration, Testing). Optionally move a `v0` tag along with each release.
+6. **Try it end to end:** use `romit-23/agentgate-action@v0.1.0` from a branch PR in a repository with an agent (see the wrapper README's usage). It can't be tested before the tag exists.
+
+## New versions
+
+Tag this repository (`v0.1.1`, …), update the `uses: romit-23/AgentGate/action@…` line and the version in the wrapper, copy it over and release the wrapper with the same tag. The test fails if the wrapper's tag and `pyproject.toml`'s version disagree.
+
+## Using the action from this repository directly
+
+`uses: romit-23/AgentGate/action@v0.1.0` works as well, without the Marketplace. It's the same action.
