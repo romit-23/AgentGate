@@ -659,3 +659,15 @@ def test_json_report_is_valid_json(gate: dict[str, Any], tmp_path: Path) -> None
     js = tmp_path / "r.json"
     assert _gate("--report-json", str(js)).exit_code == 0
     assert json.loads(js.read_text())["verdict"]["verdict"] == "pass"
+
+
+def test_compare_warns_on_latency_against_an_old_baseline(gate: dict[str, Any]) -> None:
+    gate["store"].add(make_run_data("run-a", finished_at="2026-11-28T10:00:00+00:00"))
+    gate["store"].add(
+        make_run_data("run-b", latency_scale=2.0, finished_at="2026-12-03T10:00:00+00:00")
+    )
+    result = _compare("--baseline-run", "run-a", "--candidate-run", "run-b")
+    assert result.exit_code == 0, result.output
+    row = next(x for x in result.output.splitlines() if x.startswith("| latency_p95 (s)"))
+    assert "+100%" in row and "warn" in row
+    assert "latency_p95: significant, but the runs finished 120 h apart" in result.output

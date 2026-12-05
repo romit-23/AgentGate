@@ -150,3 +150,21 @@ def test_no_scored_rows(cfg: GateConfig) -> None:
     cmp = compare_runs(empty, make_run_data("b"), cfg)
     m = _metric(cmp, "answer_correctness")
     assert m.n_cases == 0 and m.delta is None and m.baseline is None
+
+
+def test_hours_apart_comes_from_the_finish_times(cfg: GateConfig) -> None:
+    base = make_run_data("a", finished_at="2026-12-01T00:50:00+00:00")
+    cand = make_run_data("b", finished_at="2026-12-02T23:02:00+00:00")
+    assert compare_runs(base, cand, cfg).hours_apart == pytest.approx(46.2)
+    assert compare_runs(cand, base, cfg).hours_apart == pytest.approx(46.2)  # either order
+    assert compare_runs(base, base, cfg).hours_apart == 0.0
+
+
+@pytest.mark.parametrize(
+    "other",
+    [None, "not a time", "2026-12-02T23:02:00"],  # missing, unparseable, naive vs aware
+)
+def test_an_unknown_finish_time_gives_no_hours(cfg: GateConfig, other: str | None) -> None:
+    base = make_run_data("a", finished_at="2026-12-01T00:50:00+00:00")
+    cand = make_run_data("b", finished_at=other)
+    assert compare_runs(base, cand, cfg).hours_apart is None

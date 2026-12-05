@@ -276,3 +276,68 @@ def test_a_warn_only_metric_never_hides_another_metrics_block(cfg: GateConfig) -
 def test_critical_security_cannot_be_warn_only() -> None:
     with pytest.raises(ValueError, match="warn_only"):
         GateRule(max_regression=0, block_on_any_critical_failure=True, warn_only=True)
+
+
+# --- time-dependent metrics: max_baseline_age_hours (RESULTS.md §8) ----------------------------
+
+AGED = GateRule(max_relative_increase=0.25, max_baseline_age_hours=12)
+SLOWER = _m(0.32, 0.13, 0.51, metric="latency_p95", kind="relative")
+
+
+def test_a_time_dependent_metric_blocks_when_runs_are_close_together() -> None:
+    assert decide_metric(SLOWER, AGED, hours_apart=0.5).verdict == "block"
+    assert decide_metric(SLOWER, AGED, hours_apart=12.0).verdict == "block"  # at the limit
+
+
+def test_a_time_dependent_metric_warns_against_an_old_baseline() -> None:
+    d = decide_metric(SLOWER, AGED, hours_apart=46.2)
+    assert d.verdict == "warn"
+    assert "excludes 0 (the runs finished 46 h apart, over the 12 h limit" in d.reason
+
+
+def test_an_unknown_run_time_counts_as_too_far_apart() -> None:
+    d = decide_metric(SLOWER, AGED, hours_apart=None)
+    assert d.verdict == "warn"
+    assert "an unknown time apart" in d.reason
+
+
+def test_the_age_limit_changes_only_blocks() -> None:
+    not_significant = _m(0.32, -0.05, 0.51, metric="latency_p95", kind="relative")
+    assert decide_metric(not_significant, AGED, hours_apart=1).verdict == "warn"
+    assert decide_metric(_m(0.1, 0.02, 0.2, kind="relative"), AGED, hours_apart=99).verdict == (
+        "pass"
+    )
+    assert decide_metric(SLOWER, REL, hours_apart=99).verdict == "block"  # no limit on the rule
+
+
+def _aged_cmp(*metrics: MetricComparison, hours: float | None) -> Comparison:
+    return _cmp(*metrics).model_copy(update={"hours_apart": hours})
+
+
+def test_shipped_config_holds_latency_and_cost_to_12_hours(cfg: GateConfig) -> None:
+    limits = {name: rule.max_baseline_age_hours for name, rule in cfg.gates.items()}
+    assert {k: v for k, v in limits.items() if v is not None} == {
+        "latency_p95": 12,
+        "cost_per_success": 12,
+    }
+    costlier = _m(0.22, 0.10, 0.35, metric="cost_per_success", kind="relative")
+    v = decide(_aged_cmp(SLOWER, costlier, hours=46.2), cfg)
+    assert v.verdict == "warn"
+    assert v.suggestions == [
+        "latency_p95, cost_per_success: significant, but the runs finished 46 h apart; "
+        "re-score the baseline now (`agentgate run --no-cache`) for a verdict that can block"
+    ]
+    assert decide(_aged_cmp(SLOWER, hours=2.0), cfg).verdict == "block"
+
+
+def test_an_old_baseline_never_softens_quality_metrics(cfg: GateConfig) -> None:
+    v = decide(_aged_cmp(SLOWER, BLOCK, hours=200.0), cfg)
+    assert v.verdict == "block"
+    assert [m.verdict for m in v.metrics] == ["warn", "block"]
+
+
+def test_critical_security_cannot_have_an_age_limit() -> None:
+    with pytest.raises(ValueError, match="max_baseline_age_hours"):
+        GateRule(max_regression=0, block_on_any_critical_failure=True, max_baseline_age_hours=12)
+    with pytest.raises(ValueError):
+        GateRule(max_relative_increase=0.25, max_baseline_age_hours=0)
