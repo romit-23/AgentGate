@@ -3,33 +3,15 @@ web/store.py). Needs the compose Postgres (`make up`)."""
 
 from __future__ import annotations
 
-from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 
 import psycopg
 import pytest
-from psycopg import sql
-from psycopg.conninfo import make_conninfo
 
-from agents.research_assistant.settings import Settings
 from web.migrate import apply_web_migrations
 from web.store import MAX_SESSIONS_PER_USER, PostgresStore, new_token, token_hash
 
 pytestmark = pytest.mark.integration
-
-DB = "agentgate_web_test"
-
-
-@pytest.fixture
-def web_url(test_settings: Settings) -> Iterator[str]:
-    url = test_settings.database_url.get_secret_value()
-    admin = make_conninfo(url, dbname="postgres")
-    with psycopg.connect(admin, autocommit=True) as conn:
-        conn.execute(sql.SQL("DROP DATABASE IF EXISTS {}").format(sql.Identifier(DB)))
-        conn.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(DB)))
-    yield make_conninfo(url, dbname=DB)
-    with psycopg.connect(admin, autocommit=True) as conn:
-        conn.execute(sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(DB)))
 
 
 def _later(**delta: float) -> datetime:
@@ -37,7 +19,7 @@ def _later(**delta: float) -> datetime:
 
 
 async def test_migrations_apply_once(web_url: str) -> None:
-    assert await apply_web_migrations(web_url) == ["0001_accounts"]
+    assert await apply_web_migrations(web_url) == ["0001_accounts", "0002_repos_and_results"]
     assert await apply_web_migrations(web_url) == []
 
 

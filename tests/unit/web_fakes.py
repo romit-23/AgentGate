@@ -2,13 +2,33 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
+import json
+import time
+from collections.abc import AsyncIterator, Sequence
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from functools import cache
+from typing import Any
+from uuid import UUID
+
+import httpx
+import jwt
+from cryptography.hazmat.primitives.asymmetric import rsa
+from jwt.algorithms import RSAAlgorithm
 
 from web.github import GitHubError, GitHubUser
-from web.store import MAX_SESSIONS_PER_USER, AccountStore, SignedIn, User
+from web.oidc import ISSUER
+from web.store import (
+    MAX_SESSIONS_PER_USER,
+    GateResult,
+    Installation,
+    Repo,
+    RepoAccess,
+    SignedIn,
+    User,
+    WebStore,
+)
 
 
 @dataclass
@@ -50,11 +70,16 @@ class MemoryStore:
 
     users: dict[int, User] = field(default_factory=dict)
     sessions: dict[bytes, _Session] = field(default_factory=dict)
+    installations: dict[int, Installation] = field(default_factory=dict)
+    suspended: set[int] = field(default_factory=set)
+    repos: dict[int, tuple[Repo, int]] = field(default_factory=dict)  # id -> (repo, installation)
+    deliveries: set[str] = field(default_factory=set)
+    results: dict[tuple[int, UUID], tuple[GateResult, datetime]] = field(default_factory=dict)
     opened: int = 0
 
-    def open(self) -> AbstractAsyncContextManager[AccountStore]:
+    def open(self) -> AbstractAsyncContextManager[WebStore]:
         @asynccontextmanager
-        async def cm() -> AsyncIterator[AccountStore]:
+        async def cm() -> AsyncIterator[WebStore]:
             self.opened += 1
             yield self
 
@@ -92,3 +117,106 @@ class MemoryStore:
     async def delete_user(self, user_id: int) -> None:
         self.users.pop(user_id, None)
         self.sessions = {k: s for k, s in self.sessions.items() if s.user_id != user_id}
+
+    # --- repositories and results ---------------------------------------------------------
+
+    def atomic(self) -> AbstractAsyncContextManager[None]:
+        @asynccontextmanager
+        async def cm() -> AsyncIterator[None]:
+            yield
+
+        return cm()
+
+    async def first_delivery(self, delivery_id: str) -> bool:
+        if delivery_id in self.deliveries:
+            return False
+        self.deliveries.add(delivery_id)
+        return True
+
+    async def save_installation(self, inst: Installation, repos: Sequence[Repo]) -> None:
+        self.installations[inst.installation_id] = inst
+        for r in repos:
+            self.repos[r.repository_id] = (r, inst.installation_id)
+
+    async def set_suspended(self, installation_id: int, suspended: bool) -> None:
+        if installation_id in self.installations:
+            (self.suspended.add if suspended else self.suspended.discard)(installation_id)
+
+    async def delete_installation(self, installation_id: int) -> None:
+        self.installations.pop(installation_id, None)
+        self.suspended.discard(installation_id)
+        gone = [rid for rid, (_, iid) in self.repos.items() if iid == installation_id]
+        await self.remove_repos(installation_id, gone)
+
+    async def remove_repos(self, installation_id: int, repository_ids: Sequence[int]) -> None:
+        for rid in repository_ids:
+            if rid in self.repos and self.repos[rid][1] == installation_id:
+                del self.repos[rid]
+                self.results = {k: v for k, v in self.results.items() if k[0] != rid}
+
+    async def repo(self, repository_id: int) -> RepoAccess | None:
+        if repository_id not in self.repos:
+            return None
+        r, iid = self.repos[repository_id]
+        return RepoAccess(r.repository_id, r.full_name, iid, iid in self.suspended)
+
+    async def rename_repo(self, repository_id: int, full_name: str) -> None:
+        r, iid = self.repos[repository_id]
+        self.repos[repository_id] = (Repo(r.repository_id, full_name, r.private), iid)
+
+    async def uploads_since(self, repository_id: int, since: datetime) -> int:
+        return sum(
+            1 for (rid, _), (_, at) in self.results.items() if rid == repository_id and at > since
+        )
+
+    async def save_result(self, result: GateResult) -> bool:
+        key = (result.repository_id, result.decision_id)
+        if key in self.results:
+            return False
+        self.results[key] = (result, datetime.now(UTC))
+        return True
+
+
+# --- GitHub Actions OIDC ------------------------------------------------------------------------
+
+
+@cache
+def _rsa_key(name: str) -> rsa.RSAPrivateKey:
+    return rsa.generate_private_key(public_exponent=65537, key_size=2048)
+
+
+@dataclass
+class FakeIssuer:
+    """GitHub's OIDC issuer: signs tokens with a local RSA key and serves its JWKS."""
+
+    audience: str
+    kid: str = "key-1"
+    fetches: int = 0
+    down: bool = False
+
+    async def fetch(self) -> dict[str, Any]:
+        self.fetches += 1
+        if self.down:
+            raise httpx.ConnectError("down")
+        jwk = json.loads(RSAAlgorithm.to_jwk(_rsa_key(self.kid).public_key()))
+        return {"keys": [{**jwk, "kid": self.kid, "alg": "RS256", "use": "sig"}]}
+
+    def token(self, *, key: str | None = None, alg: str = "RS256", **overrides: Any) -> str:
+        now = int(time.time())
+        claims: dict[str, Any] = {
+            "iss": ISSUER,
+            "aud": self.audience,
+            "iat": now,
+            "nbf": now - 5,
+            "exp": now + 300,
+            "repository_id": "1296269",
+            "repository": "octo-org/agent",
+            "repository_owner_id": "4242",
+            "run_id": "42",
+            "event_name": "pull_request",
+            "sub": "repo:octo-org/agent:pull_request",
+        }
+        claims.update(overrides)
+        claims = {k: v for k, v in claims.items() if v is not None}
+        signer = _rsa_key(key or self.kid)
+        return jwt.encode(claims, signer, algorithm=alg, headers={"kid": self.kid})
