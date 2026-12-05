@@ -91,4 +91,5 @@ Resolved in M4: git refs are scored through worktrees (`--baseline/--candidate`)
 
 ## Free hosting for the dashboard (2026-12-05)
 - **Cloudflare doesn't fit the app as built.** Containers aren't on the Workers Free plan (they need Workers Paid, $5/month). Python Workers run on Pyodide with a small bundle limit, and `app.main` imports the whole agent stack (LangGraph, LiteLLM) even in dashboard-only mode. Not tried, judged from Cloudflare's docs.
-- **A static snapshot would fit Cloudflare Pages for free.** No new runs are being made, so the stored results are fixed: render `/`, `/runs/{id}` and the JSON read API to files once (an `agentgate export-site` command) and serve them from Pages or GitHub Pages. HTMX fragments would have to be pre-rendered too. The Fly deploy stays the live option once runs resume.
+- ~~**A static snapshot would fit Cloudflare Pages for free.**~~ Done: `make site` (`app/export_site.py`, docs/deploy.md). It's a repo tool, not an `agentgate` command, because the dashboard's templates aren't in the `agentgate-ci` wheel. Still to do (owner): run it against the CI Neon database and upload `site/` to a Pages project. The Fly deploy stays the live option once runs resume.
+- **Optional:** a workflow that re-exports and publishes the snapshot to GitHub Pages after each gate run (it would need the read-only database URL as a secret).

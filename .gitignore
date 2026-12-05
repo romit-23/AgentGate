@@ -29,3 +29,6 @@ htmlcov/
 
 # OS
 .DS_Store
+
+# Static dashboard export (make site)
+/site/

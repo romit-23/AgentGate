@@ -63,6 +63,26 @@ After the first deploy:
   ```
   Expected: five 503s, then 429 (the admin limit is 5 a minute, counted before anything else). Six 503s mean the forged header was used: set `AGENTGATE_TRUST_FLY_CLIENT_IP` to `false` and redeploy.
 
+## Free alternative: a static snapshot
+
+While no new gate runs are being made, the stored results don't change, so the dashboard can be served as plain files at no cost: Cloudflare Pages, GitHub Pages, or any static host. `app/export_site.py` fetches every page from the dashboard's own routes in-process (same templates, same reads, same intervals), follows every link from the version history, and rewrites the links to relative file paths. A link with no static equivalent, or a page that fails to render, stops the export, so the output has no broken internal links.
+
+```bash
+DATABASE_URL=<the agentgate_dashboard URL> make site     # writes site/ (gitignored)
+```
+
+Run it against the database whose results should be public (the CI Neon database, through the read-only role above). It only reads. With no `DATABASE_URL` it reads the local compose database, which also holds the A/A and planted-regression runs.
+
+**Cloudflare Pages** (free plan, direct upload, no build step):
+```bash
+npx wrangler pages deploy site --project-name agentgate-dashboard
+```
+or drag the `site/` folder into a new Pages project in the Cloudflare dashboard. `site/_headers` gives every file the same security headers as the live app (strict CSP, no framing).
+
+**GitHub Pages:** the site is served under `/<repo>/`, so build with `make site BASE_PATH=/AgentGate/` (only the 404 page needs it) and publish `site/` from a `gh-pages` branch or a Pages workflow. GitHub Pages ignores `_headers`.
+
+**How it differs from the live app:** the version history is split into files of 20 (`versions/2.html`, ...) with plain links instead of HTMX paging. The read API becomes files (`api/versions.json`, `api/runs/<id>.json`, `api/decisions/<id>.json`), and the nav's API link points at `api/versions.json` because there's no Swagger UI. Pages have no Langfuse trace links. Every page says it's a snapshot, with the export date and commit. Re-export and re-upload after new gate runs.
+
 ## Rollback
 
 ```bash

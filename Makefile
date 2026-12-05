@@ -1,5 +1,5 @@
 # Local tools talk to the compose DB on host port 5433 (see docker-compose.yml).
-.PHONY: install test test-integration test-live lint fmt up down migrate ingest eval eval-security validate-datasets gate judge-label judge-validate load coverage
+.PHONY: install test test-integration test-live lint fmt up down migrate ingest eval eval-security validate-datasets gate judge-label judge-validate load coverage site
 
 install:
 	uv sync
@@ -57,6 +57,10 @@ judge-validate:
 # Needs the API running with RATE_LIMIT_PER_MINUTE=600. Costs ~$0.25: it asks first.
 load:
 	uv run agentgate load --sessions 50 --concurrency 25
+
+# Static snapshot of the dashboard for a free static host (docs/deploy.md). Reads DATABASE_URL only.
+site:
+	uv run python -m app.export_site --out site --base-path "$(or $(BASE_PATH),/)"
 
 coverage:
 	uv run pytest --cov=agentgate/stats --cov=agentgate/gate --cov=agentgate/scorers --cov-report=term-missing
