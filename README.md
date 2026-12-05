@@ -180,7 +180,7 @@ AgentGate has no hosted scoring service and never asks for, stores or forwards a
 
 The app serves server-rendered pages (Jinja2 + HTMX) over the stored results: version history with trends (`/`), and run detail with case results (`/runs/{run_id}`). The JSON read API is `/api/versions`, `/api/runs/{run_id}` and `/api/decisions/{decision_id}`. `POST /api/runs` starts a scored run behind `AGENTGATE_ADMIN_KEY`.
 
-With `AGENTGATE_SERVE_AGENT=false` the app is dashboard-only: no agent, no LLM keys, no migrations, and a read-only database role. It has no field that accepts a visitor's key, and nothing a visitor does can start a paid model call. That's the public deployment, prepared for one Fly.io machine reading the CI database (about $4/month). It isn't deployed yet: [docs/deploy.md](docs/deploy.md).
+With `AGENTGATE_SERVE_AGENT=false` the app is dashboard-only: no agent, no LLM keys, no migrations, and a read-only database role. It has no field that accepts a visitor's key, and nothing a visitor does can start a paid model call. That's the public deployment, prepared for one Fly.io machine reading the CI database (about $4/month). It isn't deployed yet: [docs/deploy.md](docs/deploy.md). For $0, `make site` exports the same pages and read API as a static snapshot for Cloudflare Pages or GitHub Pages ([docs/deploy.md](docs/deploy.md#free-alternative-a-static-snapshot)).
 
 ## The reference agent
 
