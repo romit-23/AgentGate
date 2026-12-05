@@ -41,6 +41,22 @@ def test_no_cache_is_off_by_default_and_reaches_the_gate() -> None:
     assert 'if [ "$NO_CACHE" = "true" ]; then args+=(--no-cache); fi' in gate["run"]
 
 
+def test_dashboard_upload_is_off_by_default_and_reaches_ci_publish() -> None:
+    action = _load("action/action.yml")
+    assert action["inputs"]["dashboard-url"]["default"] == ""
+    assert "id-token: write" in action["inputs"]["dashboard-url"]["description"]
+    publish = next(
+        s for s in _steps("action/action.yml") if "agentgate ci-publish" in s.get("run", "")
+    )
+    assert publish["env"]["DASHBOARD_URL"] == "${{ inputs.dashboard-url }}"
+    assert publish["env"]["BASE_SHA"] == "${{ github.event.pull_request.base.sha }}"
+    line = (
+        'if [ -n "$DASHBOARD_URL" ]; then '
+        'args+=(--upload-url "$DASHBOARD_URL" --base-sha "$BASE_SHA"); fi'
+    )
+    assert line in publish["run"]
+
+
 def test_no_expressions_inside_run_scripts() -> None:
     """Script injection: `${{ }}` values must reach the shell through env, never inline."""
     for path in (

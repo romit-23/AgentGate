@@ -41,6 +41,7 @@ from dataclasses import dataclass, replace  # noqa: E402
 from pathlib import Path  # noqa: E402
 from typing import Any, Literal  # noqa: E402
 
+import httpx  # noqa: E402
 import psycopg  # noqa: E402
 import typer  # noqa: E402
 from rich.console import Console  # noqa: E402
@@ -54,7 +55,7 @@ from agentgate.ci.github import GitHubClient, GitHubError  # noqa: E402
 from agentgate.config import ConfigError, GateConfig, assert_judge_differs, load_config  # noqa: E402
 from agentgate.gate.aa import AAReport, AATrial, RunPair, pair_verdicts, run_trials  # noqa: E402
 from agentgate.gate.aa import render_markdown as render_aa  # noqa: E402
-from agentgate.gate.data import SuiteResult, WorkerResult  # noqa: E402
+from agentgate.gate.data import RunData, SuiteResult, WorkerResult  # noqa: E402
 from agentgate.gate.orchestrate import (  # noqa: E402
     Materializer,
     ScoreWorker,
@@ -97,6 +98,8 @@ from agentgate.store import (  # noqa: E402
     ensure_schema,
     open_store,
 )
+from agentgate.upload import TIMEOUT_S as UPLOAD_TIMEOUT_S  # noqa: E402
+from agentgate.upload import Uploaded, upload_decision  # noqa: E402
 from agentgate.validation import commands as validation_commands  # noqa: E402
 
 app = typer.Typer(
@@ -156,6 +159,19 @@ settings_factory: Callable[[], GateSettings] = GateSettings
 
 def github_client_factory(token: str, repo: str, api_url: str) -> GitHubClient:
     return GitHubClient(token, repo, api_url)
+
+
+def upload_client_factory() -> httpx.Client:
+    return httpx.Client(timeout=UPLOAD_TIMEOUT_S)
+
+
+async def load_upload_runs(report: GateReport) -> list[RunData]:
+    """The runs a report compares, for the dashboard upload (scores, latency, cost per case)."""
+    sides = (report.baseline, report.candidate)
+    ids = [i for s in sides for i in (s.run_id, s.security_run_id) if i]
+    settings = settings_factory()
+    async with gate_store_factory(settings.database_url.get_secret_value()) as store:
+        return [await store.load_run(i) for i in dict.fromkeys(ids)]
 
 
 score_worker: ScoreWorker = subprocess_worker
@@ -1007,8 +1023,15 @@ def ci_publish(
     paths: str = typer.Option(
         "agents/", "--paths", help="What counts as the agent (for the text)."
     ),
+    upload_url: str | None = typer.Option(
+        None,
+        "--upload-url",
+        help="An AgentGate website to upload the result to (needs `id-token: write`).",
+    ),
+    base_sha: str | None = typer.Option(None, "--base-sha", help="The baseline commit."),
 ) -> None:
-    """Post the gate report to a PR: one updating comment and a check run. Token: $GITHUB_TOKEN."""
+    """Post the gate report to a PR: one updating comment and a check run. Token: $GITHUB_TOKEN.
+    With --upload-url, also upload it to that website; an upload failure only adds a line."""
     logging.basicConfig(level=logging.WARNING, stream=sys.stderr)
     token = os.environ.get("GITHUB_TOKEN", "")
     repo = repo or os.environ.get("GITHUB_REPOSITORY", "")
@@ -1021,6 +1044,7 @@ def ci_publish(
     api_url = os.environ.get("GITHUB_API_URL", "https://api.github.com")
 
     markdown: str | None = None
+    report: GateReport | None = None
     if no_changes:
         result = publish.Outcome(
             conclusion="success", exit_code=0, title="no changes to the agent since the base"
@@ -1040,7 +1064,13 @@ def ci_publish(
             text = body
         else:
             result = publish.outcome(report, fail_on_warn=fail_on_warn)
-            body = publish.comment_body(markdown, run_url=run_url, head_sha=head_sha)
+            note = ""
+            if upload_url:
+                up = _upload(upload_url, report, pr, head_sha, base_sha, run_url)
+                typer.echo(f"dashboard: {up.message}", err=not up.ok)
+                if not up.ok:
+                    note = f"\n\n> ⚠️ Dashboard upload failed: {up.message}. The verdict stands."
+            body = publish.comment_body(markdown + note, run_url=run_url, head_sha=head_sha)
             text = markdown
 
     try:
@@ -1069,6 +1099,33 @@ def ci_publish(
             fh.write(markdown + "\n")
     typer.echo(f"{check_name}: {result.conclusion} ({result.title})")
     raise typer.Exit(result.exit_code)
+
+
+def _upload(
+    url: str,
+    report: GateReport,
+    pr: int,
+    head_sha: str,
+    base_sha: str | None,
+    run_url: str | None,
+) -> Uploaded:
+    """Best effort: without the stored runs, the report goes up alone."""
+    try:
+        runs = asyncio.run(load_upload_runs(report))
+    except (psycopg.Error, OSError, ValueError, KeyError) as exc:
+        typer.echo(f"dashboard: uploading without per-case data ({type(exc).__name__})", err=True)
+        runs = []
+    with upload_client_factory() as client:
+        return upload_decision(
+            url,
+            report,
+            runs,
+            pr_number=pr,
+            head_sha=head_sha,
+            base_sha=base_sha,
+            run_url=run_url,
+            client=client,
+        )
 
 
 # --- worker -----------------------------------------------------------------------------------
