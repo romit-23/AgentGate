@@ -166,6 +166,9 @@ def test_deploy_only_on_tags_in_the_protected_environment() -> None:
     assert wf["permissions"] == {"contents": "read"}
     (job,) = wf["jobs"].values()
     assert job["environment"] == "production"
+    # Opt-in, so a release tag doesn't fail (or create an unprotected environment) before Fly
+    # is set up.
+    assert job["if"] == "vars.FLY_DEPLOY == 'true'"
     runs = " ".join(s.get("run", "") for s in job["steps"])
     assert 'merge-base --is-ancestor "$GITHUB_SHA" origin/main' in runs
     assert "sha256sum -c" in runs

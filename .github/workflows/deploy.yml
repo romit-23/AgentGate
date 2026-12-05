@@ -3,6 +3,9 @@ name: Deploy dashboard
 # Deploys the public dashboard to Fly.io (docs/deploy.md). Only on a v* tag, only for a commit on
 # main, and only after the protected `production` environment approves the job: it holds the
 # FLY_API_TOKEN secret, so no other workflow or branch can read it.
+# Opt-in: the job runs only when the repository variable FLY_DEPLOY is "true" (Settings → Secrets
+# and variables → Actions → Variables). Until Fly is set up, a release tag skips it instead of
+# failing, and GitHub doesn't create an unprotected `production` environment for it.
 on:
   push:
     tags: ["v*"]
@@ -20,6 +23,7 @@ env:
 
 jobs:
   deploy:
+    if: vars.FLY_DEPLOY == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment: production

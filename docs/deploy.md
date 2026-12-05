@@ -46,7 +46,7 @@ None of this has been done. Each step needs your accounts.
    fly secrets import -a <name>     # then type DATABASE_URL=<the agentgate_dashboard URL>, Enter, Ctrl-D
    ```
    Use the URL with `sslmode=require`. The pooled Neon URL is fine for this role: it never migrates.
-4. **GitHub.** Create the environment `production` (Settings → Environments) with yourself as a required reviewer and a deployment tag rule `v*`. Create a deploy token (`fly tokens create deploy -a <name>`) and add it to that environment as the secret `FLY_API_TOKEN`.
+4. **GitHub.** Create the environment `production` (Settings → Environments) with yourself as a required reviewer and a deployment tag rule `v*`. Create a deploy token (`fly tokens create deploy -a <name>`) and add it to that environment as the secret `FLY_API_TOKEN`. Then turn the deploy on: add the repository variable `FLY_DEPLOY` with the value `true` (Settings → Secrets and variables → Actions → Variables). Without it, `deploy.yml` skips on every tag, so package releases (`release.yml`, same `v*` tags) work before Fly is set up.
 5. Optionally set `LANGFUSE_PROJECT_ID` in `fly.toml`'s `[env]` (not a secret) so failing cases link to their traces; Langfuse asks for a login.
 
 ## Deploying
