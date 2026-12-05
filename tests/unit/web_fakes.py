@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
 from web.github import GitHubError, GitHubUser
-from web.store import AccountStore, SignedIn, User
+from web.store import MAX_SESSIONS_PER_USER, AccountStore, SignedIn, User
 
 
 @dataclass
@@ -72,7 +72,13 @@ class MemoryStore:
         self, user_id: int, id_hash: bytes, csrf_token: str, expires_at: datetime
     ) -> None:
         assert len(id_hash) == 32
+        now = datetime.now(UTC)
+        self.sessions = {k: s for k, s in self.sessions.items() if s.expires_at > now}
         self.sessions[id_hash] = _Session(user_id, csrf_token, expires_at)
+        # Dicts keep insertion order, so the user's oldest sessions come first.
+        mine = [k for k, s in self.sessions.items() if s.user_id == user_id]
+        for k in mine[:-MAX_SESSIONS_PER_USER]:
+            del self.sessions[k]
 
     async def signed_in(self, id_hash: bytes) -> SignedIn | None:
         s = self.sessions.get(id_hash)

@@ -8,14 +8,29 @@ only, never the repo or chat.
 
 from __future__ import annotations
 
-from pydantic import SecretStr, field_validator
+from urllib.parse import urlsplit
+
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+LOCAL_HOSTS = ("localhost", "127.0.0.1")
 
 
 def _origin(value: str, name: str) -> str:
+    """An origin only: https://host[:port], or http on localhost for development. Parsed, not
+    prefix-matched, so `http://localhost.evil.com` fails, and so does a path, which would
+    never equal a browser's `Origin` header."""
     value = value.rstrip("/")
-    if not value.startswith(("https://", "http://localhost", "http://127.0.0.1")):
-        raise ValueError(f"{name} must be https (or http://localhost for development)")
+    problem = f"{name} must be an origin, https://host[:port] (or http://localhost for development)"
+    u = urlsplit(value)
+    try:
+        u.port  # noqa: B018 (raises ValueError for a malformed port)
+    except ValueError:
+        raise ValueError(problem) from None
+    scheme_ok = u.scheme == "https" or (u.scheme == "http" and u.hostname in LOCAL_HOSTS)
+    extras = u.path or u.query or u.fragment or u.username or u.password
+    if not (scheme_ok and u.hostname) or extras:
+        raise ValueError(problem)
     return value
 
 
@@ -38,7 +53,7 @@ class WebSettings(BaseSettings):
     github_app_client_secret: SecretStr | None = None
     # The App's URL name, for its install link (https://github.com/apps/<slug>).
     github_app_slug: str | None = None
-    web_session_days: int = 14
+    web_session_days: int = Field(default=14, gt=0, le=90)
 
     @field_validator("web_site_url")
     @classmethod

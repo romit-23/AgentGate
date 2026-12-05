@@ -5,7 +5,9 @@ GitHub and Postgres are fakes (tests/unit/web_fakes.py); no network.
 
 from __future__ import annotations
 
+import logging
 import re
+from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from urllib.parse import parse_qs, urlsplit
 
@@ -13,12 +15,13 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
+import web.accounts
 from tests.unit.web_fakes import FakeGitHub, MemoryStore
-from web.accounts import OAUTH_COOKIE, SESSION_COOKIE
+from web.accounts import OAUTH_COOKIE, OAUTH_TTL_S, SESSION_COOKIE, sign_state
 from web.app import create_app
 from web.github import pkce_challenge
 from web.settings import WebSettings
-from web.store import token_hash
+from web.store import MAX_SESSIONS_PER_USER, new_token, token_hash
 
 APP = "https://app.example.dev"
 SITE = "https://site.example.dev"
@@ -59,7 +62,7 @@ def _start(client: TestClient) -> tuple[str, str]:
     assert r.status_code == 303
     query = parse_qs(urlsplit(r.headers["location"]).query)
     state = query["state"][0]
-    saved_state, _, verifier = client.cookies[OAUTH_COOKIE].partition(".")
+    saved_state, _, verifier = client.cookies[OAUTH_COOKIE].rpartition(".")
     assert saved_state == state
     return state, verifier
 
@@ -85,7 +88,7 @@ def test_start_sends_the_browser_to_github_with_state_and_pkce(client: TestClien
     assert q["client_id"] == "Iv23li-client"
     assert q["redirect_uri"] == f"{APP}/auth/github/callback"
     assert q["code_challenge_method"] == "S256"
-    _, _, verifier = client.cookies[OAUTH_COOKIE].partition(".")
+    _, _, verifier = client.cookies[OAUTH_COOKIE].rpartition(".")
     assert q["code_challenge"] == pkce_challenge(verifier) != verifier
     assert "client_secret" not in r.headers["location"]
     cookie = r.headers["set-cookie"]
@@ -267,3 +270,112 @@ def test_public_pages_never_open_the_database(client: TestClient, store: MemoryS
     for path in ("/", "/signin", "/signup", "/privacy", "/terms", "/nope"):
         client.get(path)
     assert store.opened == 0
+
+
+def _callback_with(client: TestClient, state: str, verifier: str = "v" * 43) -> int:
+    """Present `state` both in the cookie and in the query, as a client crafting both would."""
+    client.cookies.set(OAUTH_COOKIE, f"{state}.{verifier}", domain="app.example.dev")
+    r = client.get("/auth/github/callback", params={"code": "good-code", "state": state})
+    return r.status_code
+
+
+def test_unsigned_or_foreign_states_never_reach_github(
+    client: TestClient, github: FakeGitHub, store: MemoryStore
+) -> None:
+    now = int(datetime.now(UTC).timestamp())
+    for state in (
+        "made-up",
+        f"{new_token()}.{now}.not-a-mac",
+        sign_state(b"some other key", new_token(), now),
+    ):
+        assert _callback_with(client, state) == 400
+    assert github.exchanges == [] and store.users == {}
+
+
+def test_states_expire_on_the_server(
+    client: TestClient, github: FakeGitHub, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The cookie's Max-Age is up to the browser; the state's own signed time isn't."""
+
+    def callback_at(offset: int) -> int:
+        # A fresh start each time: a rejected callback clears the sign-in cookie.
+        state, _ = _start(client)
+        issued = int(state.split(".")[1])
+        monkeypatch.setattr(web.accounts, "_now", lambda: issued + offset)
+        r = client.get("/auth/github/callback", params={"code": "good-code", "state": state})
+        monkeypatch.undo()
+        return r.status_code
+
+    assert callback_at(OAUTH_TTL_S + 1) == 400  # too old
+    assert callback_at(-3600) == 400  # issued in the future
+    assert github.exchanges == []
+    assert callback_at(OAUTH_TTL_S - 1) == 303
+
+
+def test_malformed_session_cookies_never_reach_the_database(
+    client: TestClient, store: MemoryStore
+) -> None:
+    for junk in ("made-up-token", "x" * 42, "!" * 43, "a" * 44 + "=", "y" * 4000):
+        client.cookies.set(SESSION_COOKIE, junk, domain="app.example.dev")
+        assert client.get("/app").status_code == 303
+        assert client.get("/app/settings").status_code == 303
+        assert client.post("/signout", data={"csrf": "x"}).status_code == 303
+        assert client.post("/app/settings/delete", data={"csrf": "x"}).status_code == 303
+    assert store.opened == 0
+    # A well-formed but unknown token is looked up, and still gets nowhere.
+    client.cookies.set(SESSION_COOKIE, new_token(), domain="app.example.dev")
+    assert client.get("/app").status_code == 303 and store.opened == 1
+
+
+def test_oversized_bodies_are_cut_off_whether_declared_or_streamed(
+    client: TestClient, store: MemoryStore
+) -> None:
+    _sign_in(client)
+    csrf = _csrf(client.get("/app/settings").text)
+    pad = b"&pad=" + b"x" * 3000
+
+    def chunks() -> Iterator[bytes]:  # no Content-Length: sent chunked
+        yield f"csrf={csrf}".encode() + pad
+        yield pad
+
+    r = client.post("/signout", content=chunks(), headers={"origin": APP})
+    assert r.status_code == 403 and store.sessions
+    r = client.post(
+        "/signout",
+        content=f"csrf={csrf}".encode(),
+        headers={"origin": APP, "content-length": "999999999"},
+    )
+    assert r.status_code in (400, 403) and store.sessions
+    # The same token in a small body works.
+    r = client.post("/signout", data={"csrf": csrf}, headers={"origin": APP})
+    assert r.status_code == 303 and not store.sessions
+
+
+def test_each_user_keeps_only_their_newest_sessions(client: TestClient, store: MemoryStore) -> None:
+    tokens = []
+    for _ in range(MAX_SESSIONS_PER_USER + 2):
+        client.cookies.clear()
+        tokens.append(_sign_in(client))
+    assert len(store.sessions) == MAX_SESSIONS_PER_USER
+    assert set(store.sessions) == {token_hash(t) for t in tokens[2:]}
+
+
+class _BrokenGitHub(FakeGitHub):
+    async def exchange(self, code: str, verifier: str, redirect_uri: str) -> str:
+        detail = "postgres://user:" + "hunter2@db"
+        raise RuntimeError(detail)
+
+
+def test_unexpected_errors_are_logged_without_their_message(
+    store: MemoryStore, caplog: pytest.LogCaptureFixture
+) -> None:
+    app = create_app(_settings(), github=_BrokenGitHub(), open_store=store.open)
+    client = TestClient(app, base_url=APP, follow_redirects=False, raise_server_exceptions=False)
+    state, _ = _start(client)
+    with caplog.at_level(logging.ERROR, logger="web.app"):
+        r = client.get("/auth/github/callback", params={"code": "c0de-123", "state": state})
+    assert r.status_code == 500
+    assert "Unhandled RuntimeError on GET /auth/github/callback" in caplog.text
+    assert ", in exchange" in caplog.text  # the frames are there, to find the bug
+    assert "hunter2" not in caplog.text and "c0de-123" not in caplog.text
+    assert state not in caplog.text

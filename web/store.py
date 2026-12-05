@@ -8,6 +8,7 @@ Prepared statements are off, because the pooler (PgBouncer, transaction mode) ca
 from __future__ import annotations
 
 import hashlib
+import re
 import secrets
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -17,6 +18,13 @@ from typing import Protocol
 
 import psycopg
 from psycopg.rows import dict_row
+
+# A user signed in on more devices than this loses the oldest sessions first. It bounds the
+# rows one GitHub account can create by signing in over and over.
+MAX_SESSIONS_PER_USER = 10
+
+# `secrets.token_urlsafe(32)`: 43 characters of URL-safe base64.
+_TOKEN = re.compile(r"[A-Za-z0-9_-]{43}")
 
 
 @dataclass(frozen=True)
@@ -41,6 +49,11 @@ def new_token() -> str:
     return secrets.token_urlsafe(32)
 
 
+def looks_like_token(value: str) -> bool:
+    """Whether a cookie could be one of ours, checked before it costs a database query."""
+    return _TOKEN.fullmatch(value) is not None
+
+
 def token_hash(token: str) -> bytes:
     """What the database stores for a session token: its SHA-256, never the token."""
     return hashlib.sha256(token.encode()).digest()
@@ -51,7 +64,10 @@ class AccountStore(Protocol):
 
     async def create_session(
         self, user_id: int, id_hash: bytes, csrf_token: str, expires_at: datetime
-    ) -> None: ...
+    ) -> None:
+        """Add a session, clear every expired one, and keep only the user's newest
+        `MAX_SESSIONS_PER_USER`."""
+        ...
 
     async def signed_in(self, id_hash: bytes) -> SignedIn | None: ...
 
@@ -99,6 +115,16 @@ class PostgresStore:
             "INSERT INTO sessions (id_hash, user_id, csrf_token, expires_at) "
             "VALUES (%s, %s, %s, %s)",
             (id_hash, user_id, csrf_token, expires_at),
+        )
+        await self.conn.execute(
+            """
+            DELETE FROM sessions
+             WHERE user_id = %s
+               AND id_hash NOT IN (
+                   SELECT id_hash FROM sessions WHERE user_id = %s
+                    ORDER BY created_at DESC, id_hash LIMIT %s)
+            """,
+            (user_id, user_id, MAX_SESSIONS_PER_USER),
         )
 
     async def signed_in(self, id_hash: bytes) -> SignedIn | None:

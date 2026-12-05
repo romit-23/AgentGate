@@ -59,10 +59,11 @@ async def test_user_reads_id_login_and_avatar() -> None:
         assert req.url == "https://api.github.com/user"
         assert req.headers["authorization"] == "Bearer ghu_x"
         assert req.headers["x-github-api-version"] == "2022-11-28"
-        return httpx.Response(200, json={"id": 7, "login": "mona", "avatar_url": "https://a/7"})
+        avatar = "https://avatars.githubusercontent.com/u/7?v=4"
+        return httpx.Response(200, json={"id": 7, "login": "mona", "avatar_url": avatar})
 
     user = await _github(httpx.MockTransport(handle)).user("ghu_x")
-    assert user == GitHubUser(7, "mona", "https://a/7")
+    assert user == GitHubUser(7, "mona", "https://avatars.githubusercontent.com/u/7?v=4")
 
 
 async def test_user_failures_raise() -> None:
@@ -100,3 +101,59 @@ def test_authorize_url_carries_only_public_values() -> None:
     q = {k: v[0] for k, v in parse_qs(url.split("?", 1)[1]).items()}
     assert q["state"] == "st4te" and q["code_challenge"] == pkce_challenge("verifier-1")
     assert "verifier-1" not in url
+
+
+def _raise(exc: Exception) -> httpx.MockTransport:
+    def handle(req: httpx.Request) -> httpx.Response:
+        raise exc
+
+    return httpx.MockTransport(handle)
+
+
+BROKEN = [
+    httpx.Response(200, content=b"{not json", headers={"content-type": "application/json"}),
+    httpx.Response(200, json=["a", "list"]),
+]
+
+
+@pytest.mark.parametrize("response", BROKEN)
+async def test_odd_exchange_responses_raise_github_error(response: httpx.Response) -> None:
+    with pytest.raises(GitHubError):
+        await _github(httpx.MockTransport(lambda req: response)).exchange("c0de", "v", CALLBACK)
+
+
+@pytest.mark.parametrize("response", BROKEN)
+async def test_odd_user_responses_raise_github_error(response: httpx.Response) -> None:
+    with pytest.raises(GitHubError):
+        await _github(httpx.MockTransport(lambda req: response)).user("ghu_x")
+
+
+@pytest.mark.parametrize(
+    "exc", [httpx.ConnectError("down"), httpx.ReadTimeout("slow"), httpx.RemoteProtocolError("x")]
+)
+async def test_network_failures_raise_github_error_naming_only_the_type(exc: Exception) -> None:
+    gh = _github(_raise(exc))
+    with pytest.raises(GitHubError) as err:
+        await gh.exchange("c0de", "v", CALLBACK)
+    assert str(err.value) == f"code exchange failed: {type(exc).__name__}"
+    assert "s3cret" not in str(err.value) and "c0de" not in str(err.value)
+    with pytest.raises(GitHubError) as err:
+        await gh.user("ghu_x")
+    assert "ghu_x" not in str(err.value)
+
+
+@pytest.mark.parametrize(
+    "avatar",
+    [
+        "javascript:alert(1)",
+        "https://evil.example/pixel.png",
+        "https://avatars.githubusercontent.com.evil.example/u/7",
+        "http://avatars.githubusercontent.com/u/7",
+        42,
+        None,
+    ],
+)
+async def test_only_github_avatar_urls_are_kept(avatar: object) -> None:
+    body = {"id": 7, "login": "mona", "avatar_url": avatar}
+    user = await _github(httpx.MockTransport(lambda req: httpx.Response(200, json=body))).user("t")
+    assert user == GitHubUser(7, "mona", None)

@@ -13,7 +13,7 @@ from psycopg.conninfo import make_conninfo
 
 from agents.research_assistant.settings import Settings
 from web.migrate import apply_web_migrations
-from web.store import PostgresStore, new_token, token_hash
+from web.store import MAX_SESSIONS_PER_USER, PostgresStore, new_token, token_hash
 
 pytestmark = pytest.mark.integration
 
@@ -93,3 +93,18 @@ async def test_only_session_hashes_fit_the_table(web_url: str) -> None:
         user = await store.upsert_user(1, "a", None)
         with pytest.raises(psycopg.errors.CheckViolation):
             await store.create_session(user.id, b"raw-token", "c", _later(days=1))
+
+
+async def test_each_user_keeps_only_their_newest_sessions(web_url: str) -> None:
+    await apply_web_migrations(web_url)
+    async with PostgresStore.connect(web_url) as store:
+        me = await store.upsert_user(1, "me", None)
+        other = await store.upsert_user(2, "other", None)
+        theirs = new_token()
+        await store.create_session(other.id, token_hash(theirs), "c", _later(days=1))
+        mine = [new_token() for _ in range(MAX_SESSIONS_PER_USER + 2)]
+        for t in mine:
+            await store.create_session(me.id, token_hash(t), "c", _later(days=1))
+        alive = [t for t in mine if await store.signed_in(token_hash(t)) is not None]
+        assert alive == mine[2:]
+        assert await store.signed_in(token_hash(theirs)) is not None

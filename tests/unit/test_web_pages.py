@@ -114,6 +114,42 @@ def test_site_url_must_be_https_or_localhost() -> None:
         WebSettings(_env_file=None, web_site_url="http://a.dev")
 
 
+@pytest.mark.parametrize(
+    "url", ["https://a.dev", "https://a.dev:8443", "http://localhost:8001", "http://127.0.0.1:8001"]
+)
+def test_origin_settings_accept_origins(url: str) -> None:
+    cfg = WebSettings(_env_file=None, web_site_url=url, web_app_url=url)
+    assert cfg.web_site_url == cfg.web_app_url == url
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://localhost.evil.com",  # passed the old prefix check
+        "http://127.0.0.1.evil.com",
+        "http://a.dev",
+        "ftp://a.dev",
+        "https://",
+        "https://a.dev/app",  # a path never equals a browser's Origin header
+        "https://a.dev?x=1",
+        "https://a.dev#top",
+        "https://user@a.dev",
+        "https://a.dev:99999",
+    ],
+)
+def test_origin_settings_reject_anything_else(url: str) -> None:
+    with pytest.raises(ValueError):
+        WebSettings(_env_file=None, web_site_url=url)
+    with pytest.raises(ValueError):
+        WebSettings(_env_file=None, web_app_url=url)
+
+
+@pytest.mark.parametrize("days", [0, -1, 91])
+def test_session_length_is_bounded(days: int) -> None:
+    with pytest.raises(ValueError):
+        WebSettings(_env_file=None, web_session_days=days)
+
+
 def test_pr7_figures_match_the_run_report() -> None:
     """The homepage's PR #7 table is the comment CI posted (docs/benchmarks/runs/...M6...)."""
     report = (ROOT / "docs/benchmarks/runs/2026-11-29-M6-pr-validation.md").read_text()

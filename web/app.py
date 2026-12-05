@@ -11,6 +11,8 @@ serverless function (Vercel Hobby).
 
 from __future__ import annotations
 
+import logging
+import traceback
 from collections.abc import AsyncIterator
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 
@@ -26,6 +28,8 @@ from web.github import GitHubOAuth, HttpGitHub
 from web.render import STATIC_DIR, Page, render, transcript
 from web.settings import WebSettings
 from web.store import AccountStore, PostgresStore
+
+log = logging.getLogger(__name__)
 
 __all__ = ["CSP", "PAGES", "STATIC_DIR", "Page", "create_app", "render", "transcript"]
 
@@ -181,6 +185,16 @@ def create_app(
 
     @app.exception_handler(Exception)
     async def server_error(request: Request, exc: Exception) -> Response:
+        # The type, the path without its query (a callback's code) and the frames, but not the
+        # exception's message: a driver or client error can quote a URL or a credential.
+        frames = "".join(traceback.format_tb(exc.__traceback__))
+        log.error(
+            "Unhandled %s on %s %s\n%s",
+            type(exc).__name__,
+            request.method,
+            request.url.path,
+            frames,
+        )
         return HTMLResponse(error_page(500, cfg), status_code=500)
 
     return app

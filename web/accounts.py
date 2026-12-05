@@ -1,19 +1,28 @@
 """Accounts (ADR 0014, phase 2): GitHub sign-in, sessions, `/app`, settings, sign out, delete.
 
-Flow: `/auth/github/start` sets a short-lived cookie with a random `state` and a PKCE verifier,
-then sends the browser to GitHub. `/auth/github/callback` checks `state`, exchanges the code
-(with the verifier), reads the user's id, login and avatar, revokes the GitHub token, and
-creates a session: a random token in an `__Host-` cookie (HttpOnly, Secure, SameSite=Lax),
-its SHA-256 in the database. Sign-out and deletion delete the row, so the session ends at once.
+Flow: `/auth/github/start` sets a short-lived cookie with a `state` and a PKCE verifier, then
+sends the browser to GitHub. The state is a nonce and its issue time, signed with a key derived
+from the App's client secret. `/auth/github/callback` checks that the state matches the cookie,
+carries our signature and is under 10 minutes old, all before it calls GitHub. Then it
+exchanges the code (with the verifier), reads the user's id, login and avatar, revokes the
+GitHub token, and creates a session: a random token in an `__Host-` cookie (HttpOnly, Secure,
+SameSite=Lax), its SHA-256 in the database. Sign-out and deletion delete the row, so the session
+ends at once.
 
-Every POST checks the session's CSRF token (constant-time) and, when the browser sends one,
-the `Origin` header. Nothing here logs a token, code or cookie.
+A session cookie that isn't shaped like one of our tokens never reaches the database. Every
+POST reads its body (at most 4 KB) only after the session is found, then checks the session's
+CSRF token (constant-time) and, when the browser sends one, the `Origin` header. Nothing here
+logs a token, code or cookie. Repeated sign-in attempts still each cost a call to GitHub: the
+rate limits that bound that come in phase 5.
 """
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import hmac
 import logging
+import time
 from collections.abc import Callable
 from contextlib import AbstractAsyncContextManager
 from datetime import UTC, datetime, timedelta
@@ -25,7 +34,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from web.github import GitHubError, GitHubOAuth, authorize_url
 from web.render import Page, render
 from web.settings import WebSettings
-from web.store import AccountStore, SignedIn, new_token, token_hash
+from web.store import AccountStore, SignedIn, looks_like_token, new_token, token_hash
 
 log = logging.getLogger(__name__)
 
@@ -33,6 +42,7 @@ SESSION_COOKIE = "__Host-agentgate_session"
 OAUTH_COOKIE = "__Host-agentgate_oauth"
 OAUTH_TTL_S = 600
 MAX_FORM_BYTES = 4096
+CLOCK_SKEW_S = 60  # a state "issued" this far in the future still counts (several servers)
 
 APP = Page("/app", "app.html", "Your repositories · AgentGate", "", indexed=False)
 SETTINGS = Page("/app/settings", "settings.html", "Settings · AgentGate", "", indexed=False)
@@ -56,11 +66,52 @@ def _no_store(resp: Response) -> Response:
     return resp
 
 
+def _now() -> int:
+    return int(time.time())
+
+
+def _state_key(client_secret: str) -> bytes:
+    """The signing key for `state`, derived from the client secret: no extra secret to set."""
+    return hmac.new(client_secret.encode(), b"agentgate oauth state v1", hashlib.sha256).digest()
+
+
+def sign_state(key: bytes, nonce: str, issued: int) -> str:
+    mac = hmac.new(key, f"{nonce}.{issued}".encode(), hashlib.sha256).digest()
+    return f"{nonce}.{issued}.{base64.urlsafe_b64encode(mac).rstrip(b'=').decode()}"
+
+
+def state_is_ours(key: bytes, state: str, now: int) -> bool:
+    """Signed by us, and issued in the last `OAUTH_TTL_S` seconds."""
+    nonce, _, rest = state.partition(".")
+    issued, _, _ = rest.partition(".")
+    if not (nonce and issued.isdigit()) or len(issued) > 12:
+        return False
+    expected = sign_state(key, nonce, int(issued))
+    fresh = -CLOCK_SKEW_S <= now - int(issued) <= OAUTH_TTL_S
+    return hmac.compare_digest(state.encode(), expected.encode()) and fresh
+
+
+async def _read_form(request: Request) -> dict[str, str] | None:
+    """The urlencoded body, or None past `MAX_FORM_BYTES`: stops reading there instead of
+    buffering whatever was sent. One value per field."""
+    declared = request.headers.get("content-length", "")
+    if declared and (not declared.isdigit() or int(declared) > MAX_FORM_BYTES):
+        return None
+    body = b""
+    async for chunk in request.stream():
+        body += chunk
+        if len(body) > MAX_FORM_BYTES:
+            return None
+    fields = parse_qs(body.decode("utf-8", "replace"), keep_blank_values=True)
+    return {k: v[0] for k, v in fields.items()}
+
+
 def router(cfg: WebSettings, github: GitHubOAuth, open_store: OpenStore) -> APIRouter:
     """The account routes. Only mounted when `cfg.accounts_live`."""
-    client_id = cfg.github_app_client_id
-    if not cfg.accounts_live or client_id is None:
+    client_id, secret = cfg.github_app_client_id, cfg.github_app_client_secret
+    if not cfg.accounts_live or client_id is None or secret is None:
         raise ValueError("accounts aren't configured (WebSettings.accounts_live)")
+    state_key = _state_key(secret.get_secret_value())
     r = APIRouter()
 
     def page(p: Page, status: int = 200, **extra: object) -> Response:
@@ -71,23 +122,19 @@ def router(cfg: WebSettings, github: GitHubOAuth, open_store: OpenStore) -> APIR
         _clear_cookie(resp, OAUTH_COOKIE)
         return resp
 
+    def session_token(request: Request) -> str | None:
+        token = request.cookies.get(SESSION_COOKIE, "")
+        return token if looks_like_token(token) else None
+
     async def signed_in(request: Request) -> SignedIn | None:
-        token = request.cookies.get(SESSION_COOKIE)
-        if not token:
+        token = session_token(request)
+        if token is None:
             return None
         async with open_store() as store:
             return await store.signed_in(token_hash(token))
 
     def to_signin() -> Response:
         return _no_store(RedirectResponse(f"{cfg.web_site_url}/signin", status_code=303))
-
-    async def form(request: Request) -> dict[str, str] | None:
-        """The urlencoded body, or None if it's too big. One value per field."""
-        body = await request.body()
-        if len(body) > MAX_FORM_BYTES:
-            return None
-        fields = parse_qs(body.decode("utf-8", "replace"), keep_blank_values=True)
-        return {k: v[0] for k, v in fields.items()}
 
     def same_origin(request: Request) -> bool:
         """False only for a concrete other origin. Our `Referrer-Policy: no-referrer` makes
@@ -102,7 +149,8 @@ def router(cfg: WebSettings, github: GitHubOAuth, open_store: OpenStore) -> APIR
 
     @r.get("/auth/github/start", include_in_schema=False)
     async def start() -> Response:
-        state, verifier = new_token(), new_token()  # URL-safe base64: never contains "."
+        state = sign_state(state_key, new_token(), _now())
+        verifier = new_token()  # URL-safe base64: never contains ".", so the cookie splits
         url = authorize_url(client_id, cfg.callback_url, state, verifier)
         resp = RedirectResponse(url, status_code=303)
         _set_cookie(resp, OAUTH_COOKIE, f"{state}.{verifier}", OAUTH_TTL_S)
@@ -120,9 +168,10 @@ def router(cfg: WebSettings, github: GitHubOAuth, open_store: OpenStore) -> APIR
                 retry=True,
             )
         saved = request.cookies.get(OAUTH_COOKIE, "")
-        expected, _, verifier = saved.partition(".")
-        if not (code and state and expected and verifier) or not hmac.compare_digest(
-            state.encode(), expected.encode()
+        expected, _, verifier = saved.rpartition(".")
+        matches = hmac.compare_digest(state.encode(), expected.encode())
+        if not (code and state and expected and verifier and matches) or not state_is_ours(
+            state_key, state, _now()
         ):
             return notice(
                 400,
@@ -173,17 +222,16 @@ def router(cfg: WebSettings, github: GitHubOAuth, open_store: OpenStore) -> APIR
 
     @r.post("/signout", include_in_schema=False)
     async def signout(request: Request) -> Response:
-        fields = await form(request)
-        token = request.cookies.get(SESSION_COOKIE)
-        if token:
+        token, who = session_token(request), await signed_in(request)
+        if token is not None and who is not None:
+            fields = await _read_form(request)
+            if not (same_origin(request) and csrf_ok(fields, who)):
+                return notice(
+                    403,
+                    "Not signed out",
+                    "That request didn't come from this site. Use the Sign out button.",
+                )
             async with open_store() as store:
-                who = await store.signed_in(token_hash(token))
-                if who is not None and not (same_origin(request) and csrf_ok(fields, who)):
-                    return notice(
-                        403,
-                        "Not signed out",
-                        "That request didn't come from this site. Use the Sign out button.",
-                    )
                 await store.delete_session(token_hash(token))
         # Same origin: CSP `form-action 'self'` also covers where a form's POST redirects.
         resp = RedirectResponse("/auth/signed-out", status_code=303)
@@ -196,29 +244,26 @@ def router(cfg: WebSettings, github: GitHubOAuth, open_store: OpenStore) -> APIR
 
     @r.post("/app/settings/delete", include_in_schema=False)
     async def delete_account(request: Request) -> Response:
-        fields = await form(request)
-        token = request.cookies.get(SESSION_COOKIE)
-        if not token:
+        who = await signed_in(request)
+        if who is None:
             return to_signin()
+        fields = await _read_form(request)
+        if not (same_origin(request) and csrf_ok(fields, who)):
+            return notice(
+                403,
+                "Not deleted",
+                "That request didn't come from this site. Use the button in Settings.",
+            )
+        typed = (fields or {}).get("confirm", "").strip()
+        if typed.casefold() != who.user.login.casefold():
+            return page(
+                SETTINGS,
+                400,
+                user=who.user,
+                csrf=who.csrf_token,
+                delete_error=f"Type {who.user.login} to confirm.",
+            )
         async with open_store() as store:
-            who = await store.signed_in(token_hash(token))
-            if who is None:
-                return to_signin()
-            if not (same_origin(request) and csrf_ok(fields, who)):
-                return notice(
-                    403,
-                    "Not deleted",
-                    "That request didn't come from this site. Use the button in Settings.",
-                )
-            typed = (fields or {}).get("confirm", "").strip()
-            if typed.casefold() != who.user.login.casefold():
-                return page(
-                    SETTINGS,
-                    400,
-                    user=who.user,
-                    csrf=who.csrf_token,
-                    delete_error=f"Type {who.user.login} to confirm.",
-                )
             await store.delete_user(who.user.id)
         resp = notice(
             200,

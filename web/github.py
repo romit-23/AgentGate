@@ -15,7 +15,7 @@ import base64
 import hashlib
 import logging
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Any, Protocol
 from urllib.parse import urlencode
 
 import httpx
@@ -25,6 +25,9 @@ log = logging.getLogger(__name__)
 AUTHORIZE_URL = "https://github.com/login/oauth/authorize"
 TOKEN_URL = "https://github.com/login/oauth/access_token"  # noqa: S105 (a URL)
 API = "https://api.github.com"
+# Avatars are shown in an <img>; anything not on GitHub's avatar host is dropped (the CSP
+# allows only that host anyway).
+AVATAR_PREFIX = "https://avatars.githubusercontent.com/"
 HEADERS = {
     "Accept": "application/vnd.github+json",
     "X-GitHub-Api-Version": "2022-11-28",
@@ -92,27 +95,37 @@ class HttpGitHub:
             "redirect_uri": redirect_uri,
             "code_verifier": verifier,
         }
-        async with self._http() as http:
-            r = await http.post(TOKEN_URL, data=data, headers={"Accept": "application/json"})
+        try:
+            async with self._http() as http:
+                r = await http.post(TOKEN_URL, data=data, headers={"Accept": "application/json"})
+        except httpx.HTTPError as e:
+            raise GitHubError(f"code exchange failed: {type(e).__name__}") from None
         # GitHub answers 200 with {"error": ...} for a bad or reused code.
-        body = r.json() if r.headers.get("content-type", "").startswith("application/json") else {}
+        body = _json_object(r)
         token = body.get("access_token")
         if r.status_code != 200 or not isinstance(token, str) or not token:
             raise GitHubError(f"code exchange failed: {r.status_code} {body.get('error', '')}")
         return token
 
     async def user(self, token: str) -> GitHubUser:
-        async with self._http() as http:
-            r = await http.get(
-                f"{API}/user", headers={**HEADERS, "Authorization": f"Bearer {token}"}
-            )
+        try:
+            async with self._http() as http:
+                r = await http.get(
+                    f"{API}/user", headers={**HEADERS, "Authorization": f"Bearer {token}"}
+                )
+        except httpx.HTTPError as e:
+            raise GitHubError(f"reading the user failed: {type(e).__name__}") from None
         if r.status_code != 200:
             raise GitHubError(f"reading the user failed: {r.status_code}")
-        body = r.json()
+        body = _json_object(r)
         try:
-            return GitHubUser(int(body["id"]), str(body["login"]), body.get("avatar_url"))
+            user_id, login = int(body["id"]), str(body["login"])
         except (KeyError, TypeError, ValueError) as e:
             raise GitHubError("unexpected user response") from e
+        avatar = body.get("avatar_url")
+        if not (isinstance(avatar, str) and avatar.startswith(AVATAR_PREFIX)):
+            avatar = None
+        return GitHubUser(user_id, login, avatar)
 
     async def revoke(self, token: str) -> None:
         """Best effort: a token that fails to revoke still expires on its own (8 hours)."""
@@ -129,3 +142,14 @@ class HttpGitHub:
                 log.warning("GitHub token revoke returned %s", r.status_code)
         except httpx.HTTPError as e:
             log.warning("GitHub token revoke failed: %s", type(e).__name__)
+
+
+def _json_object(r: httpx.Response) -> dict[str, Any]:
+    """The response's JSON object, or {} for anything else (not JSON, malformed, a list)."""
+    if not r.headers.get("content-type", "").startswith("application/json"):
+        return {}
+    try:
+        body = r.json()
+    except ValueError:
+        return {}
+    return body if isinstance(body, dict) else {}
