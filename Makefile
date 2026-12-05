@@ -1,5 +1,5 @@
 # Local tools talk to the compose DB on host port 5433 (see docker-compose.yml).
-.PHONY: install test test-integration test-live lint fmt up down migrate ingest eval eval-security validate-datasets gate judge-label judge-validate load coverage site web web-site web-captions web-hls
+.PHONY: install test test-integration test-live lint fmt up down migrate ingest eval eval-security validate-datasets gate judge-label judge-validate load coverage site web web-site web-captions web-hls web-migrate
 
 install:
 	uv sync
@@ -77,6 +77,10 @@ web-hls:
 	ffmpeg -v error -i web/static/media/agentgate-demo.mp4 -c copy -f hls -hls_time 8 \
 		-hls_playlist_type vod -hls_segment_filename 'web/static/media/hls/seg-%03d.ts' \
 		web/static/media/hls/agentgate-demo.m3u8
+
+# Create the website's tables (users, sessions) in WEB_DATABASE_URL.
+web-migrate:
+	uv run python -m web.migrate
 
 # Rewrite the demo video's captions from its voiceover timings.
 web-captions:
