@@ -109,6 +109,34 @@ npx wrangler pages deploy web-site --project-name <project>
 
 Checked 2026-12-06, locally: Lighthouse Accessibility, Best Practices and SEO 100 on the homepage (desktop and mobile) and `/privacy`. `/signin` and `/signup` score SEO 69 only because they are `noindex` on purpose. Performance from a trace at 390 px with 4× CPU and slow 4G: LCP 1.4 s, CLS 0.
 
+## Website accounts (phase 2, local)
+
+GitHub sign-in, sessions, `/app` and `/app/settings` (`web/accounts.py`). They stay off, and the sign-in pages say "coming soon", until `WEB_APP_URL`, `WEB_DATABASE_URL`, `GITHUB_APP_CLIENT_ID` and `GITHUB_APP_CLIENT_SECRET` are all set. Hosting the app on Vercel is phase 5.
+
+**1. The GitHub App (owner, once).** GitHub → Settings → Developer settings → GitHub Apps → New GitHub App:
+- Name `AgentGate` (or any free name), homepage the site's address.
+- Callback URL `http://localhost:8001/auth/github/callback`. Add the Vercel one later; a GitHub App takes several.
+- Leave "Expire user authorization tokens" on; leave "Request user authorization (OAuth) during installation" off.
+- Webhook: untick "Active" for now (phase 3 turns it on).
+- Permissions: only the mandatory **Metadata: read**.
+- Then "Generate a new client secret" and put it, with the Client ID and the App's URL name, in `.env`: `GITHUB_APP_CLIENT_ID`, `GITHUB_APP_CLIENT_SECRET`, `GITHUB_APP_SLUG`. Never in the repo or chat.
+
+**2. The database.** The website has its own (Neon free in production). Locally, on the compose Postgres:
+```bash
+docker compose exec db createdb -U agentgate agentgate_web
+WEB_DATABASE_URL=postgresql://agentgate:agentgate@127.0.0.1:5433/agentgate_web make web-migrate
+```
+
+**3. Run it.** With `WEB_APP_URL=http://localhost:8001` and `WEB_DATABASE_URL` in `.env`, `make web`, then open http://localhost:8001/signin.
+
+How it works:
+- `state` and PKCE (S256) guard the sign-in.
+- The GitHub token is used once to read the id, login and avatar, then revoked. Nothing stores a GitHub token.
+- The session is a random token in an `__Host-` cookie (HttpOnly, Secure, SameSite=Lax, 14 days). Only its SHA-256 is stored, so sign-out and delete end it on the server.
+- Every POST checks a per-session CSRF token. It also checks `Origin` when the browser sends a real one: because of `Referrer-Policy: no-referrer`, browsers send `Origin: null` with our own forms.
+
+Rate limits and HSTS come with the deployment (phase 5).
+
 ## Rollback
 
 ```bash
