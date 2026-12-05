@@ -58,7 +58,8 @@ Design and UI:
 - `ecc:design-system`: tokens (colour, type, spacing, radius, shadows) shared by the homepage and the dashboard.
 - `ecc:inherit-legacy-style`: keep the existing dashboard (`app/static/style.css`, light + dark) coherent with the new pages.
 - `ecc:make-interfaces-feel-better`: polish pass on every page (spacing, hierarchy, states, micro-interactions).
-- `ecc:motion-foundations` and `ecc:motion-patterns`: motion tokens, reduced-motion rules and entrance/scroll patterns. They're written for React; **apply the principles in plain CSS** (transitions, `@keyframes`, `prefers-reduced-motion`, View Transitions where supported). No React, no build step.
+- `ecc:motion-foundations` and `ecc:motion-patterns`: motion tokens, reduced-motion rules and entrance/scroll patterns. They're written for React; apply their principles (tokens, easing, reduced motion) with **GSAP** (below). No React, no build step.
+- **GSAP 3 + ScrollTrigger** (owner's choice, 2026-12-06): the scroll and timeline motion. Vendor `gsap.min.js` and `ScrollTrigger.min.js` (3.15.x, about 115 KB together) into `web/static/vendor/` with a note on GSAP's "Standard no-charge" licence (free, including commercial use, but **not** an OSI/MIT licence, so it can't be relicensed with the repo). No CDN; the CSP stays `script-src 'self'`. Hidden start states are set by JavaScript only, so with JS off or `prefers-reduced-motion` every section shows its final state (`gsap.matchMedia`).
 - `ecc:frontend-patterns`: page structure and component patterns for server-rendered pages.
 - `ecc:dashboard-builder` and the `dataviz` skill: the per-repo dashboard, verdict history, trend sparklines, CI whiskers (read `dataviz` before drawing any chart).
 - `ecc:ui-canvas`: annotate-and-approve review of the homepage and dashboard designs with the owner.
@@ -77,7 +78,9 @@ Backend, security, review:
 - `ecc:security-review` and agent `ecc:security-reviewer` (auth, sessions, CSRF, OIDC, tenant isolation). Agents `ecc:fastapi-reviewer` and `ecc:database-reviewer`.
 - `ecc:tdd-workflow` and `ecc:python-testing`, then `code-review` before each PR.
 
-Not used: `ecc:taste` (music-video aesthetics), `ecc:liquid-glass-design` (Apple-platform UI), `ecc:frontend-slides`.
+- `ecc:taste` and `ecc:taste-application` (owner's choice): they target AI music videos, so only their principles apply: one direction decided first, one accent per section, darkness with a single light source, calm motion with one sharp beat at the verdict, colour-pop on monochrome (the regressed row is the only red). Not their fal.ai generation pipeline (paid, and the site uses real screenshots only).
+
+Not used: `ecc:liquid-glass-design` (Apple-platform UI), `ecc:frontend-slides`.
 
 ## 4. Look and feel
 
@@ -86,7 +89,7 @@ Match the demo video so the site and video feel like one product:
 - Dark first: background `#0a0c10`, panel `#12151c`, border `#252a35`, text `#e8eaf0`, muted `#9aa1b2`, faint `#5d6475`. Accents: blue `#6ea8fe` (brand, links), green `#4cc38a` (pass), amber `#e5b454` (warn), red `#f0616d` (block). Keep a light theme through `prefers-color-scheme`, reusing the existing dashboard's light palette.
 - Type: Inter (400–800) and JetBrains Mono, **self-hosted** as woff2 in `web/static/vendor/` (both are OFL; include the licence files). The CSP has no font CDN.
 - The shield-with-check logo from the video (`~/Desktop/agentgate-video/src/scenes.tsx`, `Intro`): make it `logo.svg` plus a favicon.
-- Calm motion: content rises and fades in on scroll, verdict pills pop in, nothing loops forever. Everything respects `prefers-reduced-motion`.
+- Motion (GSAP): content rises and fades in on scroll; the hero check card plays PR #7 once (bars fill, the regressed metric counts to −0.19, BLOCKED pops with a red bloom, then the fix turns it PASSED; a Replay button restarts it); the steps' connecting line draws with scroll; the CI whiskers draw and only the regressed row turns red; the proof squares fill one by one; the terminal types the demo command. Nothing loops forever. Everything respects `prefers-reduced-motion`. Mockup: https://claude.ai/artifact/1v1Yvxe3oLFLF2UWkoiGGn (private).
 - Real screenshots only (copy from `~/Desktop/agentgate-video/public/shots/`). No invented numbers: every figure comes from `RESULTS.md` or the README.
 
 ## 5. Pages
