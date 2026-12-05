@@ -4,6 +4,7 @@ issuer and signed deliveries: no network, no database."""
 from __future__ import annotations
 
 import json
+from datetime import timedelta
 from typing import Any
 from uuid import UUID
 
@@ -11,13 +12,13 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
-import web.ingest
 from agentgate.upload import build_payload
 from tests.unit.upload_samples import demo_decision
 from tests.unit.web_fakes import FakeIssuer, MemoryStore
 from web.app import create_app
 from web.oidc import ActionsTokenVerifier
 from web.settings import WebSettings
+from web.store import UploadLimits
 from web.webhooks import signature
 
 APP = "https://app.example.dev"
@@ -307,19 +308,116 @@ def test_a_renamed_repository_takes_the_tokens_name(
     assert store.repos[REPO_ID][0].full_name == "octo-org/agent-renamed"
 
 
-def test_uploads_are_limited_per_repository_and_hour(
-    client: TestClient,
-    store: MemoryStore,
-    issuer: FakeIssuer,
-    monkeypatch: pytest.MonkeyPatch,
+def _limited_client(store: MemoryStore, issuer: FakeIssuer, **limits: int) -> TestClient:
+    app = create_app(
+        _settings(),
+        open_store=store.open,
+        oidc=ActionsTokenVerifier(APP, keys=issuer),
+        upload_limits=UploadLimits(**limits),
+    )
+    return TestClient(app, base_url=APP)
+
+
+def _decision(n: int) -> dict[str, Any]:
+    body = _upload_body()
+    body["report"] = {**body["report"], "decision_id": f"00000000-0000-4000-8000-{n:012d}"}
+    return body
+
+
+@pytest.mark.parametrize(
+    "limits", [{"per_hour": 1}, {"per_hour": 1, "per_day": 1, "kept_per_repo": 1}]
+)
+def test_uploads_are_limited_per_repository(
+    store: MemoryStore, issuer: FakeIssuer, limits: dict[str, int]
 ) -> None:
-    monkeypatch.setattr(web.ingest, "MAX_UPLOADS_PER_HOUR", 1)
+    client = _limited_client(store, issuer, **limits)
     install(client)
-    assert upload(client, issuer).status_code == 201
-    second = _upload_body()
-    second["report"] = {**second["report"], "decision_id": "00000000-0000-4000-8000-000000000001"}
-    r = upload(client, issuer, second)
+    assert upload(client, issuer, _decision(1)).status_code == 201
+    r = upload(client, issuer, _decision(2))
     assert r.status_code == 429 and len(store.results) == 1
+    assert upload(client, issuer, _decision(1)).status_code == 200  # a retry isn't a new upload
+
+
+def test_only_the_newest_results_are_kept(store: MemoryStore, issuer: FakeIssuer) -> None:
+    client = _limited_client(store, issuer, per_hour=2, per_day=2, kept_per_repo=2)
+    install(client)
+    for n in (1, 2):
+        assert upload(client, issuer, _decision(n)).status_code == 201
+    # Two days later the next upload is allowed, and the oldest result makes room for it.
+    store.results = {k: (r, at - timedelta(days=2)) for k, (r, at) in store.results.items()}
+    assert upload(client, issuer, _decision(3)).status_code == 201
+    assert sorted(str(k[1])[-1] for k in store.results) == ["2", "3"]
+
+
+def test_limits_that_would_let_pruning_undo_the_rate_limit_are_refused() -> None:
+    with pytest.raises(ValueError):
+        UploadLimits(per_day=10, kept_per_repo=5)
+    with pytest.raises(ValueError):
+        UploadLimits(per_hour=10, per_day=5, kept_per_repo=50)
+
+
+def test_a_full_database_refuses_uploads_instead_of_breaking(
+    client: TestClient, store: MemoryStore, issuer: FakeIssuer
+) -> None:
+    install(client)
+    store.full = True
+    r = upload(client, issuer)
+    assert r.status_code == 503 and store.results == {}
+
+
+@pytest.mark.parametrize("event", ["push", "workflow_dispatch", "schedule", None])
+def test_uploads_come_only_from_pull_request_runs(
+    client: TestClient, store: MemoryStore, issuer: FakeIssuer, event: str | None
+) -> None:
+    install(client)
+    assert upload(client, issuer, event_name=event).status_code == 403
+    assert upload(client, issuer, event_name="pull_request_target").status_code == 201
+
+
+def test_the_run_link_comes_from_the_token_not_the_body(
+    client: TestClient, store: MemoryStore, issuer: FakeIssuer
+) -> None:
+    install(client)
+    body = _upload_body()
+    body["pull_request"]["run_url"] = "https://evil.example/phish"
+    future = "2099-01-01T00:00:00Z"
+    body["report"] = {**body["report"], "created_at": future}
+    assert upload(client, issuer, body, run_id="987").status_code == 201
+    [(result, received)] = store.results.values()
+    assert result.run_url == "https://github.com/octo-org/agent/actions/runs/987"
+    assert (result.event_name, result.run_id) == ("pull_request", "987")
+    assert result.decided_at <= received  # a future decision time is clamped to now
+
+
+def test_refusals_are_remembered_without_asking_the_database_again(
+    client: TestClient, store: MemoryStore, issuer: FakeIssuer
+) -> None:
+    assert upload(client, issuer).status_code == 403
+    opened = store.opened
+    for _ in range(5):
+        assert upload(client, issuer).status_code == 403
+    assert store.opened == opened
+
+
+def test_a_late_created_delivery_cant_bring_an_installation_back(
+    client: TestClient, store: MemoryStore, issuer: FakeIssuer
+) -> None:
+    install(client, delivery="d-created")
+    assert deliver(client, "installation", _installation("deleted"), "d-deleted").status_code == 200
+    late = _installation(repositories=[_repo(REPO_ID)])
+    assert deliver(client, "installation", late, "d-created-redelivered").status_code == 200
+    added = _installation("added", repositories_added=[_repo(REPO_ID)])
+    assert deliver(client, "installation_repositories", added, "d-added-late").status_code == 200
+    assert store.installations == {} and store.repos == {}
+
+
+def test_a_suspend_before_created_still_counts(
+    client: TestClient, store: MemoryStore, issuer: FakeIssuer
+) -> None:
+    assert deliver(client, "installation", _installation("suspend"), "s1").status_code == 200
+    install(client, delivery="s2")
+    assert INSTALL in store.suspended
+    assert upload(client, issuer).status_code == 403
 
 
 def test_routes_appear_only_once_configured(store: MemoryStore, issuer: FakeIssuer) -> None:

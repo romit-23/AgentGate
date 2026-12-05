@@ -28,7 +28,7 @@ from web.ingest import router as ingest_router
 from web.oidc import ActionsTokenVerifier
 from web.render import STATIC_DIR, Page, render, transcript
 from web.settings import WebSettings
-from web.store import OpenStore, PostgresStore, WebStore
+from web.store import OpenStore, PostgresStore, UploadLimits, WebStore
 from web.webhooks import router as webhooks_router
 
 log = logging.getLogger(__name__)
@@ -140,6 +140,7 @@ def create_app(
     github: GitHubOAuth | None = None,
     open_store: OpenStore | None = None,
     oidc: ActionsTokenVerifier | None = None,
+    upload_limits: UploadLimits | None = None,
 ) -> FastAPI:
     """The website. `github`, `open_store` and `oidc` replace GitHub, Postgres and GitHub's
     OIDC keys in tests. Each group of routes is mounted only once it is configured."""
@@ -168,7 +169,7 @@ def create_app(
             app.include_router(webhooks_router(cfg, store))
         if cfg.ingest_live and cfg.web_app_url is not None:
             verifier = oidc or ActionsTokenVerifier(audience=cfg.web_app_url)
-            app.include_router(ingest_router(cfg, verifier, store))
+            app.include_router(ingest_router(cfg, verifier, store, upload_limits))
 
     def page_route(page: Page) -> None:
         async def handler() -> HTMLResponse:

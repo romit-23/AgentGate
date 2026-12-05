@@ -8,7 +8,9 @@ so a replayed delivery can't bring back an installation that was deleted since.
 
 Events (the App subscribes to both; Metadata: read is enough):
 - `installation`: created (the account and its selected repositories), deleted (everything of
-  it goes, uploaded results included), suspend / unsuspend (uploads refused while suspended).
+  it goes, uploaded results included, and the id is remembered so a late `created` can't bring
+  it back), suspend / unsuspend (uploads refused while suspended; a `suspend` that arrives
+  before `created` still counts).
 - `installation_repositories`: added / removed (a removed repository's results go with it).
 Anything else is acknowledged and ignored. Nothing is logged from a payload.
 """
@@ -92,7 +94,7 @@ async def apply(store: RepoStore, payload: _Payload) -> None:
         elif payload.action == "deleted":
             await store.delete_installation(inst.id)
         elif payload.action in ("suspend", "unsuspend"):
-            await store.set_suspended(inst.id, payload.action == "suspend")
+            await store.set_suspended(inst.row(), payload.action == "suspend")
     elif isinstance(payload, InstallationRepositoriesEvent):
         inst = payload.installation
         await store.save_installation(inst.row(), [r.row() for r in payload.repositories_added])

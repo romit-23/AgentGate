@@ -19,7 +19,11 @@ def _later(**delta: float) -> datetime:
 
 
 async def test_migrations_apply_once(web_url: str) -> None:
-    assert await apply_web_migrations(web_url) == ["0001_accounts", "0002_repos_and_results"]
+    assert await apply_web_migrations(web_url) == [
+        "0001_accounts",
+        "0002_repos_and_results",
+        "0003_upload_hardening",
+    ]
     assert await apply_web_migrations(web_url) == []
 
 

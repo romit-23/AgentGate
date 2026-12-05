@@ -7,12 +7,15 @@ GitHub's published keys, the issuer, the audience, and `exp` / `nbf` / `iat` wit
 leeway. Which repository may upload is the caller's business (`web/ingest.py`).
 
 GitHub's key set is cached in the process for an hour and fetched again early when a token names
-a key we don't have (at most once a minute). It's public data, so losing the cache on a cold
-start costs one fetch and changes nothing else. Nothing here logs a token.
+a key we don't have. Whatever happens, it is fetched at most once a minute, one fetch at a time,
+so tokens naming made-up keys can't make the server call GitHub over and over. It's public
+data, so losing the cache on a cold start costs one fetch and changes nothing else. Nothing here
+logs a token.
 """
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
 import time
@@ -80,7 +83,9 @@ class ActionsTokenVerifier:
         self._source = keys or HttpKeySource()
         self._clock = clock
         self._keys: dict[str, jwt.PyJWK] = {}
-        self._fetched_at: float | None = None
+        self._fetched_at: float | None = None  # last successful fetch
+        self._attempted_at: float | None = None  # last fetch, successful or not
+        self._lock = asyncio.Lock()
 
     async def verify(self, token: str) -> ActionsIdentity:
         if not token or len(token) > MAX_TOKEN_CHARS:
@@ -117,30 +122,39 @@ class ActionsTokenVerifier:
         )
 
     async def _key(self, kid: str) -> jwt.PyJWK:
-        now = self._clock()
-        age = None if self._fetched_at is None else now - self._fetched_at
-        stale = age is None or age > JWKS_TTL_S
-        unknown_may_refresh = kid not in self._keys and (age is None or age >= MIN_REFRESH_S)
-        if stale or unknown_may_refresh:
-            await self._refresh(now)
+        if self._should_refresh(kid, self._clock()):
+            async with self._lock:  # one fetch at a time; the rest wait for its keys
+                now = self._clock()
+                if self._should_refresh(kid, now):
+                    await self._refresh(now)
         key = self._keys.get(kid)
         if key is None:
             raise OidcError("unknown signing key")
         return key
 
+    def _should_refresh(self, kid: str, now: float) -> bool:
+        if self._attempted_at is not None and now - self._attempted_at < MIN_REFRESH_S:
+            return False  # tried less than a minute ago, whatever the outcome
+        stale = self._fetched_at is None or now - self._fetched_at > JWKS_TTL_S
+        return stale or kid not in self._keys
+
     async def _refresh(self, now: float) -> None:
+        self._attempted_at = now
         try:
             doc = await self._source.fetch()
-            keys = {}
-            for k in doc.get("keys", []):
-                if isinstance(k, dict) and isinstance(k.get("kid"), str) and k.get("kty") == "RSA":
-                    keys[k["kid"]] = jwt.PyJWK(k, algorithm="RS256")
-        except (httpx.HTTPError, ValueError, jwt.PyJWTError) as e:
+        except (httpx.HTTPError, ValueError) as e:
             # Keep the keys we have: GitHub being slow shouldn't reject tokens they can verify.
             log.warning("GitHub's OIDC keys couldn't be fetched: %s", type(e).__name__)
-            if self._fetched_at is None:
-                raise OidcError("no signing keys") from None
-            # Try again in a minute, not on every request.
-            self._fetched_at = now - JWKS_TTL_S + MIN_REFRESH_S
             return
-        self._keys, self._fetched_at = keys, now
+        keys = {}
+        for k in doc.get("keys", []):
+            if not (
+                isinstance(k, dict) and isinstance(k.get("kid"), str) and k.get("kty") == "RSA"
+            ):
+                continue
+            try:
+                keys[k["kid"]] = jwt.PyJWK(k, algorithm="RS256")
+            except jwt.PyJWTError:
+                log.warning("skipped a malformed key in GitHub's OIDC key set")
+        if keys:
+            self._keys, self._fetched_at = keys, now

@@ -7,7 +7,7 @@ import time
 from collections.abc import AsyncIterator, Sequence
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from functools import cache
 from typing import Any
 from uuid import UUID
@@ -25,7 +25,9 @@ from web.store import (
     Installation,
     Repo,
     RepoAccess,
+    SaveOutcome,
     SignedIn,
+    UploadLimits,
     User,
     WebStore,
 )
@@ -74,6 +76,8 @@ class MemoryStore:
     suspended: set[int] = field(default_factory=set)
     repos: dict[int, tuple[Repo, int]] = field(default_factory=dict)  # id -> (repo, installation)
     deliveries: set[str] = field(default_factory=set)
+    deleted_installations: set[int] = field(default_factory=set)
+    full: bool = False  # pretend the results table is at its size limit
     results: dict[tuple[int, UUID], tuple[GateResult, datetime]] = field(default_factory=dict)
     opened: int = 0
 
@@ -134,15 +138,19 @@ class MemoryStore:
         return True
 
     async def save_installation(self, inst: Installation, repos: Sequence[Repo]) -> None:
+        if inst.installation_id in self.deleted_installations:
+            return
         self.installations[inst.installation_id] = inst
         for r in repos:
             self.repos[r.repository_id] = (r, inst.installation_id)
 
-    async def set_suspended(self, installation_id: int, suspended: bool) -> None:
-        if installation_id in self.installations:
-            (self.suspended.add if suspended else self.suspended.discard)(installation_id)
+    async def set_suspended(self, inst: Installation, suspended: bool) -> None:
+        await self.save_installation(inst, [])
+        if inst.installation_id in self.installations:
+            (self.suspended.add if suspended else self.suspended.discard)(inst.installation_id)
 
     async def delete_installation(self, installation_id: int) -> None:
+        self.deleted_installations.add(installation_id)
         self.installations.pop(installation_id, None)
         self.suspended.discard(installation_id)
         gone = [rid for rid, (_, iid) in self.repos.items() if iid == installation_id]
@@ -164,17 +172,25 @@ class MemoryStore:
         r, iid = self.repos[repository_id]
         self.repos[repository_id] = (Repo(r.repository_id, full_name, r.private), iid)
 
-    async def uploads_since(self, repository_id: int, since: datetime) -> int:
-        return sum(
-            1 for (rid, _), (_, at) in self.results.items() if rid == repository_id and at > since
-        )
-
-    async def save_result(self, result: GateResult) -> bool:
-        key = (result.repository_id, result.decision_id)
+    async def save_result(self, result: GateResult, limits: UploadLimits) -> SaveOutcome:
+        rid = result.repository_id
+        key = (rid, result.decision_id)
         if key in self.results:
-            return False
-        self.results[key] = (result, datetime.now(UTC))
-        return True
+            return "duplicate"
+        now = datetime.now(UTC)
+        mine = sorted(
+            ((at, k) for k, (_, at) in self.results.items() if k[0] == rid), key=lambda x: x[0]
+        )
+        hour = sum(1 for at, _ in mine if at > now - timedelta(hours=1))
+        day = sum(1 for at, _ in mine if at > now - timedelta(days=1))
+        if hour >= limits.per_hour or day >= limits.per_day:
+            return "rate_limited"
+        if self.full:
+            return "full"
+        self.results[key] = (result, now)
+        for _, old in mine[: max(0, len(mine) + 1 - limits.kept_per_repo)]:
+            del self.results[old]
+        return "stored"
 
 
 # --- GitHub Actions OIDC ------------------------------------------------------------------------

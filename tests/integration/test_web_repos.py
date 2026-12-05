@@ -5,7 +5,9 @@ from __future__ import annotations
 
 import asyncio
 import json
+from datetime import UTC, datetime
 from typing import Any
+from uuid import UUID
 
 import psycopg
 import pytest
@@ -20,6 +22,7 @@ from web.app import create_app, postgres_store
 from web.migrate import apply_web_migrations
 from web.oidc import ActionsTokenVerifier
 from web.settings import WebSettings
+from web.store import GateResult, Installation, PostgresStore, Repo, UploadLimits
 from web.webhooks import signature
 
 pytestmark = pytest.mark.integration
@@ -112,3 +115,84 @@ def test_webhook_then_upload_stores_rows_under_the_right_repository(
     assert _rows(web_url, "SELECT count(*) AS n FROM gate_results")[0]["n"] == 0
     assert _deliver(client, "installation", _installation("deleted"), "d3") == 200
     assert _rows(web_url, "SELECT count(*) AS n FROM repos")[0]["n"] == 0
+
+
+def _result(n: int, repository_id: int = REPO_ID) -> GateResult:
+    return GateResult(
+        repository_id=repository_id,
+        decision_id=UUID(f"00000000-0000-4000-8000-{n:012d}"),
+        pr_number=n,
+        head_sha="c" * 40,
+        base_sha=None,
+        run_url=None,
+        verdict="pass",
+        decided_at=datetime.now(UTC),
+        report={"n": n},
+        runs=[],
+        event_name="pull_request",
+        run_id=str(n),
+    )
+
+
+async def _store_with_repo(web_url: str) -> None:
+    await apply_web_migrations(web_url)
+    async with PostgresStore.connect(web_url) as store:
+        inst = Installation(INSTALL, 4242, "octo-org", "Organization")
+        await store.save_installation(inst, [Repo(REPO_ID, "octo-org/agent", True)])
+
+
+async def test_limits_pruning_and_duplicates_on_postgres(web_url: str) -> None:
+    await _store_with_repo(web_url)
+    limits = UploadLimits(per_hour=2, per_day=3, kept_per_repo=3)
+    async with PostgresStore.connect(web_url) as store:
+        assert await store.save_result(_result(1), limits) == "stored"
+        assert await store.save_result(_result(1), limits) == "duplicate"
+        assert await store.save_result(_result(2), limits) == "stored"
+        assert await store.save_result(_result(3), limits) == "rate_limited"  # 2 this hour
+        await store.conn.execute(  # PR 1 three hours ago, PR 2 two hours ago
+            "UPDATE gate_results SET received_at = now() - interval '1 hour' * (4 - pr_number)"
+        )
+        assert await store.save_result(_result(3), limits) == "stored"
+        assert await store.save_result(_result(4), limits) == "rate_limited"  # 3 today
+        # A day later: still under the daily limit again, and only the newest 3 are kept.
+        await store.conn.execute(
+            "UPDATE gate_results SET received_at = received_at - interval '2 days'"
+        )
+        assert await store.save_result(_result(4), limits) == "stored"
+        assert await store.save_result(_result(9), UploadLimits(max_table_bytes=1)) == "full"
+        cur = await store.conn.execute(
+            "SELECT pr_number, event_name, run_id FROM gate_results ORDER BY pr_number"
+        )
+        rows = await cur.fetchall()
+    assert [(r["pr_number"], r["event_name"], r["run_id"]) for r in rows] == [
+        (2, "pull_request", "2"),
+        (3, "pull_request", "3"),
+        (4, "pull_request", "4"),
+    ]
+
+
+async def test_concurrent_uploads_cant_race_past_the_hourly_limit(web_url: str) -> None:
+    await _store_with_repo(web_url)
+    limits = UploadLimits(per_hour=3, per_day=3, kept_per_repo=3)
+
+    async def one(n: int) -> str:
+        async with PostgresStore.connect(web_url) as store:
+            return await store.save_result(_result(n), limits)
+
+    outcomes = await asyncio.gather(*(one(n) for n in range(1, 11)))
+    assert sorted(outcomes).count("stored") == 3
+
+
+async def test_deleted_installations_stay_deleted_on_postgres(web_url: str) -> None:
+    await _store_with_repo(web_url)
+    inst = Installation(INSTALL, 4242, "octo-org", "Organization")
+    async with PostgresStore.connect(web_url) as store:
+        await store.delete_installation(INSTALL)
+        await store.save_installation(inst, [Repo(REPO_ID, "octo-org/agent", True)])
+        assert await store.repo(REPO_ID) is None
+        # A suspend that arrives before `created` creates the installation, suspended.
+        other = Installation(INSTALL + 1, 4242, "octo-org", "Organization")
+        await store.set_suspended(other, True)
+        await store.save_installation(other, [Repo(OTHER_ID, "octo-org/other", False)])
+        access = await store.repo(OTHER_ID)
+        assert access is not None and access.suspended

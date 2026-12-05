@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import time
 from typing import Any
 
@@ -99,3 +100,31 @@ async def test_github_being_down_keeps_the_keys_we_have(issuer: FakeIssuer) -> N
     assert issuer.fetches == fetched  # and it waits a minute before trying again
     with pytest.raises(OidcError):
         await _verifier(issuer).verify(issuer.token())  # no keys at all: refused
+
+
+async def test_concurrent_requests_share_one_key_fetch(issuer: FakeIssuer) -> None:
+    v = _verifier(issuer)
+    tokens = [issuer.token() for _ in range(20)]
+    await asyncio.gather(*(v.verify(t) for t in tokens))
+    assert issuer.fetches == 1
+
+
+async def test_made_up_key_ids_dont_make_us_call_github_each_time(issuer: FakeIssuer) -> None:
+    issuer.down = True
+    v = _verifier(issuer)
+    for _ in range(10):
+        with pytest.raises(OidcError):
+            await v.verify(issuer.token())
+    assert issuer.fetches == 1  # GitHub down from the start: one try a minute, not one a request
+
+
+async def test_a_malformed_key_doesnt_discard_the_good_ones(issuer: FakeIssuer) -> None:
+    good = await issuer.fetch()
+
+    class Mixed:
+        async def fetch(self) -> dict[str, Any]:
+            bad = {"kty": "RSA", "kid": "broken", "n": "!!", "e": "AQAB"}
+            return {"keys": [bad, *good["keys"]]}
+
+    v = ActionsTokenVerifier(AUD, keys=Mixed())
+    assert (await v.verify(issuer.token())).repository_id == 1296269

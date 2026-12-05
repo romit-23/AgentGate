@@ -30,7 +30,7 @@ CREATE TABLE IF NOT EXISTS repos (
 
 CREATE INDEX IF NOT EXISTS repos_installation ON repos (installation_id);
 
--- GitHub's delivery ids, so a replayed webhook is applied once. Rows older than a week are
+-- GitHub's delivery ids, so a replayed webhook is applied once. Rows older than 30 days are
 -- cleared as new deliveries arrive.
 CREATE TABLE IF NOT EXISTS webhook_deliveries (
     delivery_id  text        PRIMARY KEY,

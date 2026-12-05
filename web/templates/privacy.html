@@ -9,7 +9,7 @@
   <li><strong>Your GitHub identity</strong> when you sign in: your GitHub user id, login and avatar URL. We don't ask for or store your email address or a password. The token GitHub gives us at sign-in is used once to read these, then revoked; we don't keep it. Why: to know who you are and which repositories you can see.</li>
   <li><strong>Your session</strong>: a random id in a cookie (only a hash of it is stored), with its creation and expiry time. Why: to keep you signed in for up to 14 days.</li>
   <li><strong>Your repositories</strong> where the AgentGate GitHub App is installed: their id, name, owner and whether they're private. Why: to show you the right dashboards.</li>
-  <li><strong>Gate results</strong> uploaded by the action: per-case scores, latency, cost, the verdict, commit SHAs, version ids, dataset hash and judge version. Why: to show the history across pull requests.</li>
+  <li><strong>Gate results</strong> uploaded by the action: per-case scores, latency, cost, the verdict, commit SHAs, version ids, dataset hash and judge version, and which workflow run sent them. The newest 200 per repository are kept; older ones are deleted. Why: to show the history across pull requests.</li>
 </ul>
 <h2>Who can see a repository's results</h2>
 <p>Only people who have access to that repository on GitHub, checked through the AgentGate GitHub App. AgentGate's own results are public at the demo dashboard.</p>

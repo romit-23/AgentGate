@@ -163,7 +163,7 @@ class Row(_Part):
 
 class RunUpload(_Part):
     run: Run
-    rows: Annotated[list[Row], Field(max_length=20_000)]
+    rows: Annotated[list[Row], Field(max_length=5_000)]
 
 
 # --- the envelope -----------------------------------------------------------------------------
@@ -175,6 +175,8 @@ class PullRequest(BaseModel):
     number: Annotated[int, Field(gt=0, le=10_000_000)]
     head_sha: Sha
     base_sha: Sha | None = None
+    # Accepted for the format's sake but not stored: the website builds the run link from the
+    # upload's OIDC token, so a workflow can't make it point anywhere else.
     run_url: Url | None = None
 
 
