@@ -33,6 +33,14 @@ def test_action_inputs_and_composite() -> None:
     assert action["inputs"]["fail-on-warn"]["default"] == "false"
 
 
+def test_no_cache_is_off_by_default_and_reaches_the_gate() -> None:
+    action = _load("action/action.yml")
+    assert action["inputs"]["no-cache"]["default"] == "false"
+    gate = next(s for s in _steps("action/action.yml") if s.get("id") == "gate")
+    assert gate["env"]["NO_CACHE"] == "${{ inputs.no-cache }}"
+    assert 'if [ "$NO_CACHE" = "true" ]; then args+=(--no-cache); fi' in gate["run"]
+
+
 def test_no_expressions_inside_run_scripts() -> None:
     """Script injection: `${{ }}` values must reach the shell through env, never inline."""
     for path in (

@@ -25,6 +25,12 @@ inputs:
       Space-separated git pathspecs that make up the agent. A PR that doesn't change them (compared
       with its base) gets a green check and no gate run.
     default: agents/
+  no-cache:
+    description: >-
+      Re-score the baseline instead of reusing a stored run ("true"/"false"). About doubles the
+      cost of the run. Use it when latency or cost warned only because the cached baseline was
+      older than its rule's max_baseline_age_hours (ADR 0010).
+    default: "false"
   fail-on-warn:
     description: Fail the check when the verdict is WARN (a regression that isn't significant).
     default: "false"
@@ -65,6 +71,7 @@ runs:
       with:
         config: ${{ inputs.config }}
         repeats: ${{ inputs.repeats }}
+        no-cache: ${{ inputs.no-cache }}
         paths: ${{ inputs.paths }}
         fail-on-warn: ${{ inputs.fail-on-warn }}
         install-command: ${{ inputs.install-command }}

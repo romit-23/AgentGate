@@ -84,7 +84,7 @@ Another provider is a config change (`gemini/…`, `anthropic/…`; the key is c
 
 Commands that spend estimate first, ask before spending (or take `--yes`), and stop at `budget.max_usd_per_gate_run` per version scored. A run that hits the cap is `budget_exceeded` and can't become a baseline.
 
-**How the gate decides** ([ADR 0004](docs/decisions/0004-gate-statistics-and-isolation.md)). Each version runs in its own worker process from a git worktree. A metric **blocks** only if it is worse than its threshold in `agentgate.yaml` *and* its 95% CI excludes 0. If it crosses the threshold but the CI includes 0, it **warns** and the gate still passes. Quality metrics use −0.05; latency p95 and cost per success use +25% and +20%, and block only when both runs finished within 12 h of each other, because latency and token use drift between days. Against an older cached baseline they warn ([ADR 0010](docs/decisions/0010-time-dependent-metrics.md)). An infra-error or judge-error rate above 5% on either side gives **no verdict**, so provider noise is neutral. Agent failures (step or token limit) above 5% on the candidate block. A critical security case that fails in any repeat blocks ([ADR 0005](docs/decisions/0005-security-suite.md)).
+**How the gate decides** ([ADR 0004](docs/decisions/0004-gate-statistics-and-isolation.md)). Each version runs in its own worker process from a git worktree. A metric **blocks** only if it is worse than its threshold in `agentgate.yaml` *and* its 95% CI excludes 0. If it crosses the threshold but the CI includes 0, it **warns** and the gate still passes. Quality metrics use −0.05; latency p95 and cost per success use +25% and +20%, and block only when both runs finished within 12 h of each other, because latency and token use drift between days. Against an older cached baseline they warn ([ADR 0010](docs/decisions/0010-time-dependent-metrics.md)); the action's `no-cache: true` re-scores the baseline in the same job (about twice the cost) when you want those rules to be able to block. An infra-error or judge-error rate above 5% on either side gives **no verdict**, so provider noise is neutral. Agent failures (step or token limit) above 5% on the candidate block. A critical security case that fails in any repeat blocks ([ADR 0005](docs/decisions/0005-security-suite.md)).
 
 ## Use AgentGate in your repo
 
@@ -127,7 +127,7 @@ jobs:
       - uses: romit-23/AgentGate/action@main
         with:
           paths: agents/           # your agent's code and prompts (space-separated pathspecs)
-          config: agentgate.yaml   # optional; also: repeats, fail-on-warn, install-command, setup-command
+          config: agentgate.yaml   # optional; also: repeats, fail-on-warn, no-cache, install-command, setup-command
 ```
 
 In this repository the workflow uses the local copy (`uses: ./action`) after checking out the base.

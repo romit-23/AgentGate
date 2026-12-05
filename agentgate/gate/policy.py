@@ -309,7 +309,8 @@ def decide(
     if held:
         suggestions.append(
             f"{', '.join(held)}: significant, but the runs finished {_apart(apart)}; "
-            "re-score the baseline now (`agentgate run --no-cache`) for a verdict that can block"
+            "re-score the baseline now (`agentgate run --no-cache`, or the action's "
+            "`no-cache: true`) for a verdict that can block"
         )
     return GateVerdict(
         verdict=verdict,
