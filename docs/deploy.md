@@ -65,6 +65,8 @@ After the first deploy:
 
 ## Free alternative: a static snapshot
 
+**Live:** https://agentgate-dashboard.pages.dev (Cloudflare Pages project `agentgate-dashboard`, deployed 2026-12-05 by direct upload from the local database). To update it, re-export and upload a new deployment (Workers & Pages → `agentgate-dashboard` → Create deployment).
+
 While no new gate runs are being made, the stored results don't change, so the dashboard can be served as plain files at no cost: Cloudflare Pages, GitHub Pages, or any static host. `app/export_site.py` fetches every page from the dashboard's own routes in-process (same templates, same reads, same intervals), follows every link from the version history, and rewrites the links to relative file paths. A link with no static equivalent, or a page that fails to render, stops the export, so the output has no broken internal links.
 
 ```bash

@@ -4,8 +4,9 @@
 
 The system under test is a small LangGraph research assistant over a synthetic "Northwind Cloud" knowledge base. The gate is the product.
 
+> **Dashboard:** [agentgate-dashboard.pages.dev](https://agentgate-dashboard.pages.dev): every scored version, its verdict, and each run's metrics with confidence intervals (a snapshot exported 2026-12-05).
 > **Demo video:** _to be recorded._
-> **Status (2026-12-05):** v1 is built and measured (milestones 1–8 code on `main`). The public dashboard and the PyPI upload are prepared but not live yet. No new gate runs are being made **in this repository**: every number below was measured with OpenAI models, and the credits that paid for them have run out. In your own repository the gate runs on [your own API key](#bring-your-own-key). See [Status and limits](#status-and-limits).
+> **Status (2026-12-05):** v1 is built and measured (milestones 1–8 code on `main`). The dashboard is live as a static snapshot (link above); the PyPI upload is prepared but not live yet. No new gate runs are being made **in this repository**: every number below was measured with OpenAI models, and the credits that paid for them have run out. In your own repository the gate runs on [your own API key](#bring-your-own-key). See [Status and limits](#status-and-limits).
 
 ```
                   pull request changes agents/
@@ -180,7 +181,7 @@ AgentGate has no hosted scoring service and never asks for, stores or forwards a
 
 The app serves server-rendered pages (Jinja2 + HTMX) over the stored results: version history with trends (`/`), and run detail with case results (`/runs/{run_id}`). The JSON read API is `/api/versions`, `/api/runs/{run_id}` and `/api/decisions/{decision_id}`. `POST /api/runs` starts a scored run behind `AGENTGATE_ADMIN_KEY`.
 
-With `AGENTGATE_SERVE_AGENT=false` the app is dashboard-only: no agent, no LLM keys, no migrations, and a read-only database role. It has no field that accepts a visitor's key, and nothing a visitor does can start a paid model call. That's the public deployment, prepared for one Fly.io machine reading the CI database (about $4/month). It isn't deployed yet: [docs/deploy.md](docs/deploy.md). For $0, `make site` exports the same pages and read API as a static snapshot for Cloudflare Pages or GitHub Pages ([docs/deploy.md](docs/deploy.md#free-alternative-a-static-snapshot)).
+With `AGENTGATE_SERVE_AGENT=false` the app is dashboard-only: no agent, no LLM keys, no migrations, and a read-only database role. It has no field that accepts a visitor's key, and nothing a visitor does can start a paid model call. **It's live as a static snapshot at [agentgate-dashboard.pages.dev](https://agentgate-dashboard.pages.dev)** on Cloudflare Pages ($0): `make site` exports the same pages and read API as files ([docs/deploy.md](docs/deploy.md#free-alternative-a-static-snapshot)). The read API there is `api/versions.json`, `api/runs/<id>.json` and `api/decisions/<id>.json`. The snapshot was exported from the local database, so it has the A/A and planted-regression runs but not the CI runs of PR #7 and PR #21. The live server mode is prepared for one Fly.io machine reading the CI database (about $4/month) and isn't deployed: [docs/deploy.md](docs/deploy.md).
 
 ## The reference agent
 
@@ -209,7 +210,9 @@ Every run returns a `trajectory` (answer, tool calls, retrieved doc ids, tokens,
 
 ## Status and limits
 
-**Not done yet:** the Fly.io deployment, the PyPI upload, the Marketplace listing (it needs a separate public repository) and the demo video. All are owner steps.
+**Deployed:** the dashboard, as a static snapshot on Cloudflare Pages ([agentgate-dashboard.pages.dev](https://agentgate-dashboard.pages.dev)).
+
+**Not done yet:** the Fly.io deployment (the live, self-updating dashboard), the PyPI upload, the Marketplace listing (it needs a separate public repository) and the demo video. All are owner steps.
 
 **No new runs here.** The OpenAI credits that paid for this repository's agent, judge and embeddings have run out. Until a key with credits is configured again, a PR to *this* repository that changes `agents/` can't be scored and should end without a verdict (neutral). That doesn't affect other repositories: the gate there runs on [their own key](#bring-your-own-key). Everything else works without an LLM: lint, type checks, unit and integration tests, `agentgate demo`, the dashboard, the read API, `compare` and `report`.
 
