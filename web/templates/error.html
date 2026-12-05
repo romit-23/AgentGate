@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="wrap error-page">
+  <p class="eyebrow mono">{{ status }}</p>
+  <h1 class="h2">{{ heading }}</h1>
+  <p class="sub">{{ message }}</p>
+  <div class="cta-row">
+    <a class="btn btn-primary" href="/">Go to the homepage</a>
+    <a class="btn btn-ghost" href="{{ demo_url }}">Open the demo dashboard</a>
+  </div>
+</section>
+{% endblock %}

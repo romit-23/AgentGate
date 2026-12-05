@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ page.title }}</title>
+  {% if page.description %}<meta name="description" content="{{ page.description }}">
+  {% endif %}
+  <link rel="canonical" href="{{ canonical }}">
+  {% if not page.indexed %}<meta name="robots" content="noindex">
+  {% endif %}
+  <meta name="color-scheme" content="dark light">
+  <meta name="theme-color" content="#0a0c10" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#f7f7f5" media="(prefers-color-scheme: light)">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="AgentGate">
+  <meta property="og:title" content="{{ page.title }}">
+  <meta property="og:description" content="{{ page.description }}">
+  <meta property="og:url" content="{{ canonical }}">
+  <meta property="og:image" content="{{ site_url }}/static/img/og.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="AgentGate: 0 of 10 false alarms, 5 of 5 broken versions caught, about $2 per check.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="{{ page.title }}">
+  <meta name="twitter:description" content="{{ page.description }}">
+  <meta name="twitter:image" content="{{ site_url }}/static/img/og.png">
+  <link rel="icon" href="/static/img/favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="/favicon.ico" sizes="32x32">
+  <link rel="apple-touch-icon" href="/static/img/apple-touch-icon.png">
+  <link rel="preload" href="/static/fonts/inter-var-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/static/css/site.css">
+  {% if page.motion %}
+  <script src="/static/js/js-on.js"></script>
+  <script src="/static/vendor/gsap.min.js" defer></script>
+  <script src="/static/vendor/ScrollTrigger.min.js" defer></script>
+  {% endif %}
+  <script src="/static/js/site.js" defer></script>
+  {% block head %}{% endblock %}
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="nav" data-intro="nav">
+    <nav class="wrap nav-inner" aria-label="Main">
+      <a class="brand" href="/">
+        <img src="/static/img/logo.svg" width="24" height="24" alt="">
+        <span>AgentGate</span>
+      </a>
+      <div class="nav-links">
+        <a href="/#how">How it works</a>
+        <a href="{{ demo_url }}">Demo dashboard</a>
+        <a href="{{ links.docs }}">Docs</a>
+        <a href="{{ links.repo }}">GitHub</a>
+      </div>
+      <div class="nav-cta">
+        <a class="btn btn-ghost btn-sm" href="/signin">Sign in</a>
+        <a class="btn btn-primary btn-sm" href="/signup"><span class="long">Create free account</span><span class="short">Sign up</span></a>
+      </div>
+    </nav>
+  </header>
+  <main id="main">
+    {% block content %}{% endblock %}
+  </main>
+  <footer class="footer">
+    <div class="wrap footer-inner">
+      <span class="footer-brand"><img src="/static/img/logo.svg" width="18" height="18" alt=""> AgentGate · <a href="{{ links.license }}">MIT licence</a></span>
+      <nav class="footer-links" aria-label="Footer">
+        <a href="{{ links.repo }}">GitHub</a>
+        <a href="{{ links.marketplace }}">Marketplace</a>
+        <a href="{{ links.pypi }}">PyPI</a>
+        <a href="/privacy">Privacy</a>
+        <a href="/terms">Terms</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>
