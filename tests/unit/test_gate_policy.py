@@ -325,7 +325,8 @@ def test_shipped_config_holds_latency_and_cost_to_12_hours(cfg: GateConfig) -> N
     assert v.verdict == "warn"
     assert v.suggestions == [
         "latency_p95, cost_per_success: significant, but the runs finished 46 h apart; "
-        "re-score the baseline now (`agentgate run --no-cache`) for a verdict that can block"
+        "re-score the baseline now (`agentgate run --no-cache`, or the action's "
+        "`no-cache: true`) for a verdict that can block"
     ]
     assert decide(_aged_cmp(SLOWER, hours=2.0), cfg).verdict == "block"
 

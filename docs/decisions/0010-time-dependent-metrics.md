@@ -25,6 +25,7 @@ The OpenAI credits have run out, so the fix can't rely on scoring anything again
 ## Consequences
 - **In CI, latency and cost now mostly warn.** A cached baseline older than 12 h can't block on them. A pure latency or cost regression with every quality metric unchanged gets a ⚠️ warning, not a ❌, unless the baseline is re-scored, or `fail-on-warn` is on.
 - A false block on an unchanged agent is avoided at the price of a weaker latency and cost gate. The reasoning: a gate that blocks unchanged agents gets switched off.
+- The action's `no-cache` input (added 2026-12-05) re-scores the baseline in the same job, so a PR that needs a blocking latency or cost verdict can get one at about twice the cost.
 - Existing decisions aren't rewritten. A stored decision keeps the verdict it was given; replays use the current rule.
 
 ## Alternatives considered
