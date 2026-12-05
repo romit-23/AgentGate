@@ -2,59 +2,41 @@
 
     uv run uvicorn web.app:app --port 8001
 
-Phase 1 is public pages only. They're exported as static files for Cloudflare Pages
-(`web/export.py`); this app serves the same pages for local development and is the export's
-source. It must never import the agent stack (LangGraph, LiteLLM, `agents/`): the dynamic part
-will run as a small serverless function (Vercel Hobby).
+Public pages, plus the account routes (`web/accounts.py`) once accounts are configured. The
+public pages are exported as static files for Cloudflare Pages (`web/export.py`); this app
+serves the same pages for local development and is the export's source. It must never
+import the agent stack (LangGraph, LiteLLM, `agents/`): the dynamic part will run as a small
+serverless function (Vercel Hobby).
 """
 
 from __future__ import annotations
 
-import json
-from dataclasses import dataclass
-from functools import lru_cache
-from pathlib import Path
-from typing import Any
+from collections.abc import AsyncIterator
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
-from jinja2 import Environment, FileSystemLoader, select_autoescape
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.headers import SecurityHeaders
-from web import content
+from web.accounts import OpenStore
+from web.accounts import router as accounts_router
+from web.github import GitHubOAuth, HttpGitHub
+from web.render import STATIC_DIR, Page, render, transcript
 from web.settings import WebSettings
+from web.store import AccountStore, PostgresStore
 
-HERE = Path(__file__).resolve().parent
-STATIC_DIR = HERE / "static"
-TRANSCRIPT_FILE = HERE / "tools" / "data" / "vo-full.json"
+__all__ = ["CSP", "PAGES", "STATIC_DIR", "Page", "create_app", "render", "transcript"]
 
-# The dashboard's policy, plus self-hosted fonts and the demo video. Nothing inline, no CDN.
+# The dashboard's policy, plus self-hosted fonts, the demo video, and GitHub avatars on the
+# account pages. Nothing inline, no CDN.
 CSP = (
-    "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
+    "default-src 'none'; script-src 'self'; style-src 'self'; "
+    "img-src 'self' data: https://avatars.githubusercontent.com; "
     "font-src 'self'; media-src 'self'; connect-src 'self'; manifest-src 'self'; "
     "base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 )
-
-env = Environment(
-    loader=FileSystemLoader(HERE / "templates"),
-    autoescape=select_autoescape(["html", "xml"]),
-    trim_blocks=True,
-    lstrip_blocks=True,
-)
-
-
-@dataclass(frozen=True)
-class Page:
-    path: str
-    template: str
-    title: str
-    description: str
-    indexed: bool = True  # in the sitemap, and no `noindex`
-    motion: bool = False  # loads GSAP
-    variant: str = ""
-
 
 PAGES = (
     Page(
@@ -101,27 +83,6 @@ NOT_FOUND = Page("/404", "error.html", "Page not found · AgentGate", "", indexe
 SERVER_ERROR = Page("/500", "error.html", "Something went wrong · AgentGate", "", indexed=False)
 
 
-@lru_cache(maxsize=1)
-def transcript() -> tuple[str, ...]:
-    """The video's voiceover, one paragraph per scene (the same text as the captions)."""
-    return tuple(str(x["text"]) for x in json.loads(TRANSCRIPT_FILE.read_text()))
-
-
-def render(page: Page, settings: WebSettings, **extra: Any) -> str:
-    site = settings.web_site_url
-    return env.get_template(page.template).render(
-        page=page,
-        site_url=site,
-        canonical=site + page.path,
-        demo_url=settings.web_demo_url,
-        accounts_live=False,  # phase 2
-        links=content.LINKS,
-        c=content,
-        transcript=transcript(),
-        **extra,
-    )
-
-
 def robots(settings: WebSettings) -> str:
     return f"User-agent: *\nAllow: /\nSitemap: {settings.web_site_url}/sitemap.xml\n"
 
@@ -155,12 +116,41 @@ def error_page(status: int, settings: WebSettings) -> str:
     )
 
 
-def create_app(settings: WebSettings | None = None) -> FastAPI:
+def postgres_store(database_url: str) -> OpenStore:
+    def open_store() -> AbstractAsyncContextManager[AccountStore]:
+        @asynccontextmanager
+        async def cm() -> AsyncIterator[AccountStore]:
+            async with PostgresStore.connect(database_url) as store:
+                yield store
+
+        return cm()
+
+    return open_store
+
+
+def create_app(
+    settings: WebSettings | None = None,
+    *,
+    github: GitHubOAuth | None = None,
+    open_store: OpenStore | None = None,
+) -> FastAPI:
+    """The website. `github` and `open_store` replace GitHub and Postgres in tests."""
     cfg = settings or WebSettings()
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     app.state.web_settings = cfg
     app.add_middleware(SecurityHeaders, csp=CSP, docs_csp=CSP)
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+    if cfg.accounts_live:
+        client_id, secret, db = (
+            cfg.github_app_client_id,
+            cfg.github_app_client_secret,
+            cfg.web_database_url,
+        )
+        if client_id is None or secret is None or db is None:  # accounts_live checked them
+            raise RuntimeError("accounts are live without their credentials")
+        gh = github or HttpGitHub(client_id, secret.get_secret_value())
+        store = open_store or postgres_store(db.get_secret_value())
+        app.include_router(accounts_router(cfg, gh, store))
 
     def page_route(page: Page) -> None:
         async def handler() -> HTMLResponse:

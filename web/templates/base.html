@@ -53,8 +53,13 @@
         <a href="{{ links.repo }}">GitHub</a>
       </div>
       <div class="nav-cta">
+        {% if user %}
+        <a class="btn btn-ghost btn-sm" href="/app">Dashboard</a>
+        <a class="nav-user" href="/app/settings" aria-label="Settings for {{ user.login }}">{% if user.avatar_url %}<img src="{{ user.avatar_url }}" width="28" height="28" alt="">{% endif %}<span class="long">{{ user.login }}</span></a>
+        {% else %}
         <a class="btn btn-ghost btn-sm" href="/signin">Sign in</a>
         <a class="btn btn-primary btn-sm" href="/signup"><span class="long">Create free account</span><span class="short">Sign up</span></a>
+        {% endif %}
       </div>
     </nav>
   </header>

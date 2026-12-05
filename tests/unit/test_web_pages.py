@@ -45,7 +45,10 @@ def test_every_page_renders_with_its_title_and_headers(client: TestClient, page:
 def test_csp_allows_the_self_hosted_fonts_video_and_captions() -> None:
     for directive in ("font-src 'self'", "media-src 'self'", "script-src 'self'"):
         assert directive in CSP
-    assert "unsafe-inline" not in CSP and "http" not in CSP
+    assert "unsafe-inline" not in CSP
+    # The only other origin: GitHub avatars, as images, on the account pages.
+    assert re.findall(r"https?://[^ ;]+", CSP) == ["https://avatars.githubusercontent.com"]
+    assert "img-src 'self' data: https://avatars.githubusercontent.com;" in CSP
 
 
 def test_homepage_serves_the_video_with_captions_and_poster(client: TestClient) -> None:
@@ -134,14 +137,14 @@ def test_proof_figures_match_the_readme() -> None:
 def test_web_does_not_import_the_agent_stack() -> None:
     """ADR 0014: the website runs as a small serverless function, without the agent."""
     code = (
-        "import sys, web.app, web.export, web.tools.captions; "
+        "import sys, web.app, web.export, web.migrate, web.tools.captions; "
         "print(sorted({m.split('.')[0] for m in sys.modules}))"
     )
     out = subprocess.run(  # noqa: S603
         [sys.executable, "-c", code], cwd=ROOT, capture_output=True, text=True, check=True
     ).stdout
     loaded = set(out.strip().strip("[]").replace("'", "").split(", "))
-    assert not loaded & {"agents", "agentgate", "langgraph", "litellm", "deepeval", "psycopg"}
+    assert not loaded & {"agents", "agentgate", "langgraph", "litellm", "deepeval"}
 
 
 def test_hls_version_is_complete_and_listed_first(client: TestClient) -> None:

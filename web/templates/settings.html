@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="wrap app-page">
+  <p class="eyebrow">Settings</p>
+  <h1 class="h2">Your account</h1>
+
+  <div class="panel identity">
+    {% if user.avatar_url %}<img class="avatar" src="{{ user.avatar_url }}" width="56" height="56" alt="">{% endif %}
+    <div>
+      <p class="strong">{{ user.login }}</p>
+      <p class="muted">Signed in with GitHub · account created {{ user.created_at.strftime("%-d %B %Y") }}</p>
+    </div>
+    <form method="post" action="/signout" class="push">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <button type="submit" class="btn btn-ghost btn-sm">Sign out</button>
+    </form>
+  </div>
+
+  <div class="panel danger" aria-labelledby="delete-title">
+    <h2 id="delete-title" class="h3">Delete my account</h2>
+    <p class="muted">This deletes your account and ends every session, at once. The account is only your GitHub id, login and avatar link, so nothing about you is left. It doesn't uninstall the GitHub App: do that in your GitHub settings.</p>
+    <form method="post" action="/app/settings/delete" class="field-row">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <label for="confirm">Type <strong class="mono">{{ user.login }}</strong> to confirm</label>
+      <input id="confirm" name="confirm" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" required{% if delete_error %} aria-invalid="true" aria-describedby="delete-error"{% endif %}>
+      {% if delete_error %}<p class="form-error" id="delete-error" role="alert">{{ delete_error }}</p>{% endif %}
+      <button type="submit" class="btn btn-danger">Delete my account</button>
+    </form>
+  </div>
+</section>
+{% endblock %}
