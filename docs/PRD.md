@@ -43,7 +43,7 @@ Gating on LLM evals is also harder than it looks. Outputs are **nondeterministic
 ### Non-goals (v1)
 - Building a tracing UI. Langfuse does that.
 - Building scoring primitives from scratch. Use DeepEval, and write custom evaluators only for agent-specific metrics.
-- Multi-tenant SaaS, billing, or user accounts beyond a single admin key.
+- Multi-tenant SaaS, billing, or user accounts beyond a single admin key. *(Lifted for the hosted website only on 2026-12-06, see section 18 and [ADR 0014](decisions/0014-hosted-website.md): GitHub sign-in and per-repository dashboards. Billing is still a non-goal.)*
 - Kubernetes, microservices or MLflow.
 - Claiming the agent is "secure". AgentGate reports pass rates on a documented suite, nothing more.
 
@@ -390,6 +390,7 @@ OpenAPI docs are served at `/docs`.
 | Demo agent repo | Example repo using the Action, with real PRs showing **blocked** and **passed** verdicts |
 | Docs | README, `docs/architecture.md`, `docs/decisions/` (ADRs), `docs/benchmarks/RESULTS.md` |
 | Video | 2-minute walkthrough (see section 16) |
+| Website (v2, ADR 0014) | Homepage, video and `/demo` on Cloudflare Pages; sign-in and per-repository dashboards on Vercel Hobby; Neon free Postgres. $0, free subdomains |
 
 The example repo with real PR history is the strongest proof of deployment: reviewers can click a PR and see the bot comment.
 
@@ -460,6 +461,17 @@ The example repo with real PR history is the strongest proof of deployment: revi
 - Adapters for other frameworks (OpenAI Agents SDK, CrewAI, raw function-calling loops)
 - MCP tool permission policies tested in the security suite
 - Automatic promotion/rollback hooks after a pass verdict
+
+### Hosted website (v2, started 2026-12-06)
+
+Decided in [ADR 0014](decisions/0014-hosted-website.md); built from [the plan](plans/2026-12-05-hosted-website.md).
+
+- **Homepage** with the 2-minute demo video (captions, poster), how it works, the real PR #7, measured proof numbers, the one-command demo and the setup snippet. **Sign in** and **Create free account** buttons.
+- **Accounts:** "Continue with GitHub" through a GitHub App (Metadata: read only). No passwords, no billing.
+- **Each user's dashboard:** their repositories, then each repository's version history and run detail, reusing the existing dashboard templates scoped to one repository. Access mirrors GitHub's (D4).
+- **Upload:** the action posts each gate result to the site with the GitHub Actions OIDC token, opt-in via a `dashboard-url` input. Only scores, latency and cost; never prompts or answers. A failed upload never changes the verdict.
+- **Cost: $0.** Cloudflare Pages (static), Vercel Hobby (app, non-commercial), Neon free.
+- Phases: 0 decisions and docs, 1 public site, 2 accounts, 3 repositories and ingest, 4 per-repository dashboards, 5 hardening and launch.
 
 ---
 
