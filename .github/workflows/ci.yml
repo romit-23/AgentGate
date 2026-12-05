@@ -75,6 +75,7 @@ jobs:
           tops = {n.split("/")[0] for n in names if not n.split("/")[0].endswith(".dist-info")}
           assert tops == {"agentgate"}, tops
           assert "agentgate/sql/0005_gate_decisions.sql" in names
+          assert "agentgate/demo_bundle/runs.json.gz" in names
           EOF
       - name: Install it in a clean venv
         run: |
@@ -91,6 +92,11 @@ jobs:
           "$bin/agentgate" migrate | tee first.txt
           grep -q "applied: 0003_eval_runs, 0004_eval_run_scope, 0005_gate_decisions" first.txt
           "$bin/agentgate" migrate | grep -q "up to date"
+      - name: The demo needs no key and no database
+        run: |
+          cd "$RUNNER_TEMP"
+          env -i PATH="$PATH" HOME="$HOME" "$RUNNER_TEMP/clean/bin/agentgate" demo > demo.txt
+          test "$(grep -c '(as expected)' demo.txt)" -eq 5
 
   integration:
     runs-on: ubuntu-latest
