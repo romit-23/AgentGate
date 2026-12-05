@@ -4,7 +4,11 @@ The Marketplace only lists actions whose `action.yml` is at the root of a public
 
 The files for that repository are in [`marketplace/agentgate-action/`](../marketplace/agentgate-action/): `action.yml`, `README.md`, `LICENSE`. `tests/unit/test_marketplace_action.py` keeps the wrapper's inputs, defaults and outputs identical to `action/action.yml`, checks that each one is forwarded, and checks that the pinned tag matches the package version.
 
-## Owner steps (none done yet)
+## Owner steps (done 2026-12-05)
+
+**Live:** https://github.com/marketplace/actions/agentgate-release-gate. `romit-23/agentgate-action` has the three files, tags `v0.1.0` and `v0`, and release v0.1.0 published to the Marketplace (categories Continuous integration, Testing). The first publish was refused because the description was over 125 characters; `tests/unit/test_marketplace_action.py` now checks that limit.
+
+The steps, as they were done:
 
 1. **Tag this repository** so the wrapper has something to point at: `v0.1.0` on main. That tag also starts `release.yml` and `deploy.yml`, each waiting for its own approval (docs/deploy.md); reject what you don't want yet.
 2. **Account:** two-factor authentication on, and the GitHub Marketplace Developer Agreement accepted (asked for on the first publish).
