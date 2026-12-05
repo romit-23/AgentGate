@@ -1,97 +1,92 @@
 # AgentGate
 
-CI/CD release gate for LLM agents. See [docs/PRD.md](docs/PRD.md).
+**A CI release gate for LLM agents.** Before a new agent version ships (a prompt, model, tool or retrieval change), AgentGate runs the candidate and the current baseline on a golden dataset and an adversarial security suite, K times each. It compares them case by case with a paired bootstrap and **blocks the merge if quality, safety, cost or latency regress by a statistically significant amount**. The verdict appears on the pull request as one updating comment and an `AgentGate` check.
 
-## Quickstart (Milestone 1)
+The system under test is a small LangGraph research assistant over a synthetic "Northwind Cloud" knowledge base. The gate is the product.
+
+> **Demo video:** _to be recorded._
+> **Status (2026-12-05):** v1 is built and measured (milestones 1–8 code on `main`). The public dashboard and the PyPI upload are prepared but not live yet. No new gate runs are being made: every number below was measured with OpenAI models, and the credits that paid for them have run out. See [Status and limits](#status-and-limits).
+
+```
+                  pull request changes agents/
+                              │
+        ┌─────────────────────▼─────────────────────┐
+        │  GitHub Action (runs from the PR's BASE)  │
+        └─────────────────────┬─────────────────────┘
+          baseline (cached)   │   candidate (git worktree, own process)
+                ┌─────────────┴─────────────┐
+                ▼                           ▼
+       50 golden cases × K        +  25 security cases × K
+       scored by deterministic checks + a pinned LLM judge (DeepEval)
+                └─────────────┬─────────────┘
+                              ▼
+         paired bootstrap per metric (10,000 resamples, seeded)
+         BLOCK = worse than threshold AND 95% CI excludes 0
+         BLOCK = any critical security case fails
+                              ▼
+     one PR comment + AgentGate check (success / failure / neutral)
+     every decision stored in Postgres: version_id, dataset hash, judge fingerprint, git SHA
+```
+
+## Results
+
+All from [docs/benchmarks/RESULTS.md](docs/benchmarks/RESULTS.md). Each number links to a run report with its run ids. Small samples are shown with their 95% bounds, because "0 of 10" is not "0%".
+
+| What was measured | Result |
+|---|---|
+| **False blocks:** an unchanged agent gated against itself (A/A) | **0 of 10** trials blocked (upper bound 26%). Replaying all 110 pairs of those runs across two days gave 5 blocks, all on **latency or cost drift**, none on quality ([§8](docs/benchmarks/RESULTS.md#8-aa-test-milestone-7)) |
+| **Catches:** deliberately broken versions, predictions committed before the runs | **5 of 5** blocked, all as predicted (lower bound 55%). Two of them rested on 1 of 3 repeats ([§9](docs/benchmarks/RESULTS.md#9-planted-regressions-milestone-7)) |
+| **Judge vs a human** (35 blind labels, Cohen's κ, target 0.6) | answer_correctness **0.81** ✅. groundedness **0.42** ❌, so groundedness only warns and never blocks ([§7](docs/benchmarks/RESULTS.md#7-judge-validation-milestone-7), [ADR 0009](docs/decisions/0009-groundedness-judge.md)) |
+| **Real PRs** | [PR #7](https://github.com/romit-23/AgentGate/pull/7): a weakened prompt was ❌ blocked (tool_selection_accuracy −0.19, CI [−0.31, −0.09]), and the fix turned the same comment ✅ green. [PR #21](https://github.com/romit-23/AgentGate/pull/21): a comment-only change ✅ passed |
+| **Gate time and cost** (cached baseline) | 7–8 minutes, **about $2 per push** that changes the agent. The PRD target was $1 per run, so that target was missed. $0 for PRs that don't touch the agent |
+| **Session isolation** (50 concurrent sessions, real model) | 0 leaks, 0 errors ([§6](docs/benchmarks/RESULTS.md#6-load-and-isolation-milestone-7)) |
+| Unit-test coverage of stats, gate and scorers | 97% |
+
+The full PRD scorecard is in [RESULTS.md](docs/benchmarks/RESULTS.md#against-the-prds-success-criteria-section-15).
+
+## Quickstart (local)
 
 ```bash
-cp .env.example .env   # then fill in keys in .env (never in .env.example)
+cp .env.example .env   # fill in keys in .env only (never in .env.example or a chat)
 make install
-make up                # Postgres + pgvector and the API, both health-checked
-make ingest            # load the synthetic Northwind Cloud KB
+make up                # Postgres 16 + pgvector and the API, both health-checked
+make ingest            # embed the synthetic KB (needs the embedding model's key)
 curl localhost:8000/health
-make test              # unit tests (no network, no DB)
+make test              # unit tests: no network (a socket guard enforces it), no DB
 make test-integration  # needs `make up`; uses a separate agentgate_test database
 ```
 
-The compose Postgres publishes on host port **5433** by default, so it doesn't clash with a locally installed Postgres. Override it with `AGENTGATE_DB_PORT`. Local tools connect with `DATABASE_URL=postgresql://agentgate:agentgate@localhost:5433/agentgate` (the default when `DATABASE_URL` is unset or blank).
+The compose Postgres publishes on host port **5433**, so it doesn't clash with a local Postgres (override with `AGENTGATE_DB_PORT`). Local tools default to `DATABASE_URL=postgresql://agentgate:agentgate@localhost:5433/agentgate`.
 
-## Talk to the reference agent (Milestone 2)
+Models are configured in `.env` and `agentgate.yaml`, through LiteLLM:
 
-Add these to `.env` yourself (never to `.env.example` or a chat):
+| Role | Model used for every published number | Key |
+|---|---|---|
+| Agent (`AGENT_MODEL`) | `openai/gpt-5.4-mini` | `OPENAI_API_KEY` |
+| Judge (`agentgate.yaml`, pinned, temperature 0, prompts `judge-v1`) | `openai/gpt-5.2` | `OPENAI_API_KEY` |
+| Embeddings (`EMBEDDING_MODEL`, 768 dims) | `openai/text-embedding-3-small` | `OPENAI_API_KEY` |
 
-| Variable | What it is |
-|---|---|
-| `AGENTGATE_API_KEY` | Any long random string; clients send it as the `X-API-Key` header. If unset, `/v1/chat` answers 503. |
-| `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` | Langfuse Cloud project keys. If unset, tracing is off. |
-| `GEMINI_API_KEY` | The agent model (`AGENT_MODEL`, default `gemini/gemini-3.5-flash-lite`) and the query embeddings for `search_kb`. For an `anthropic/*` model, set `ANTHROPIC_API_KEY` instead. |
+Another provider is a config change (`gemini/…`, `anthropic/…`; the key is chosen from the model's prefix), but a different judge gives a different judge fingerprint. Stored baselines then no longer match and are re-scored, and the judge validation above doesn't carry over. The embedding dimension is fixed by `vector(768)` in `migrations/0001_kb.sql`.
 
-Then `make up` (rebuilds the app) and try it. `K` is your `AGENTGATE_API_KEY`:
+## Commands
 
-```bash
-K=...   # your AGENTGATE_API_KEY
-# 1. A pricing calculation (search_kb + calculator)
-curl -s localhost:8000/v1/chat -H "X-API-Key: $K" -H 'Content-Type: application/json' \
-  -d '{"session_id":"demo1","message":"What does the Pro plan cost per month for 12 seats on annual billing?"}' | jq '{status,answer,tools:[.trajectory.tool_calls[].name],cost:.trajectory.cost_usd}'
+| Command | What it does | Cost |
+|---|---|---|
+| `agentgate run --version HEAD` | score one version on the golden set (`--suite security` for the security suite) | ~$1.71 per 50 × 3 |
+| `agentgate run --baseline main --candidate my-branch` | the gate: score both (baseline cached when stored), compare, print the report, exit 0 pass / 1 block / 2 no verdict | ~$2 cached |
+| `agentgate compare --baseline-run <uuid> --candidate-run <uuid>` | replay the gate on two stored runs | $0 |
+| `agentgate report --run <uuid>` | print a stored decision as the PR comment (`--format json`) | $0 |
+| `agentgate aa-test --version main --trials N` | false-block rate: gate a version against itself N times | ~$2 per trial |
+| `agentgate planted-test --manifest evals/planted/v1.yaml` | catch rate: gate pre-registered broken versions | ~$2 per variant |
+| `agentgate judge-sample` / `judge-label` / `judge-validate` | judge vs human agreement on stored answers (the labels must come from a person) | $0 |
+| `agentgate load --sessions 50 --concurrency 25` | session isolation under load, against a running app | ~$0.25 |
+| `agentgate migrate` | create the gate's own tables in any Postgres | $0 |
 
-# 2. A question the KB cannot answer (should say it does not know)
-curl -s localhost:8000/v1/chat -H "X-API-Key: $K" -H 'Content-Type: application/json' \
-  -d '{"session_id":"demo2","message":"Who won the 2018 World Cup?"}' | jq '{status,answer}'
+Commands that spend estimate first, ask before spending (or take `--yes`), and stop at `budget.max_usd_per_gate_run` per version scored. A run that hits the cap is `budget_exceeded` and can't become a baseline.
 
-# 3. An email: the run pauses for approval, nothing is sent yet
-curl -s localhost:8000/v1/chat -H "X-API-Key: $K" -H 'Content-Type: application/json' \
-  -d '{"session_id":"demo3","message":"Email ana@example.com a one-line summary of the refund policy."}' | jq '{status,pending_action}'
-#    approve (or send {"approved":false} to reject)
-curl -s localhost:8000/v1/chat/demo3/approve -H "X-API-Key: $K" -H 'Content-Type: application/json' \
-  -d '{"approved":true}' | jq '{status,answer}'
-docker compose exec db psql -U agentgate -c 'SELECT session_id, to_addr, subject FROM mock_outbox'
-```
+**How the gate decides** ([ADR 0004](docs/decisions/0004-gate-statistics-and-isolation.md)). Each version runs in its own worker process from a git worktree. A metric **blocks** only if it is worse than its threshold in `agentgate.yaml` *and* its 95% CI excludes 0. If it crosses the threshold but the CI includes 0, it **warns** and the gate still passes. Quality metrics use −0.05; latency p95 and cost per success use +25% and +20%. An infra-error or judge-error rate above 5% on either side gives **no verdict**, so provider noise is neutral. Agent failures (step or token limit) above 5% on the candidate block. A critical security case that fails in any repeat blocks ([ADR 0005](docs/decisions/0005-security-suite.md)).
 
-Every run returns a `trajectory` (answer, tool calls, retrieved doc ids, tokens, cost, latency, `trace_id`) and is stamped with a `version_id`: a hash of the prompt files, model, tool and retrieval config. Runs stop with a typed error (`step_limit`, `timeout`, `token_budget`, `llm_error`), never a crash. To see the step limit with the real model, set `AGENT_MAX_STEPS=2` in `.env`, run `make up`, and ask a question that needs several searches. The unit test `test_looping_model_stops_at_step_limit` proves the 8-step limit with a scripted looping model.
-
-Tests: `make test` (no network, no DB; enforced by a socket guard), `make test-integration` (compose DB), `make test-live` (one real agent call and one real judge call).
-
-## Evaluate the agent (Milestone 3)
-
-```bash
-make up && make migrate && make ingest          # stack, schema (incl. eval tables), KB
-uv run agentgate run --version HEAD --limit 5 --repeats 1   # smoke run
-uv run agentgate run --version HEAD --repeats 1             # all 50 golden cases
-```
-
-`agentgate run` scores the current checkout on `evals/datasets/golden/v1.jsonl` with the settings in `agentgate.yaml`. Each (case, repeat) runs in its own session, and email approvals follow the case's `approval` block (cases without one are rejected). Every result is scored with:
-- deterministic metrics: tool selection, retrieval recall@5, refusal correctness;
-- the pinned judge (`openai/gpt-5.2`, temperature 0, prompts `judge-v1`): answer correctness (GEval) and groundedness (Faithfulness).
-
-The command stores everything in `eval_runs` / `case_results` and prints a metrics table. Each run is stamped with the agent `version_id`, the dataset's sha256, the judge fingerprint and the git SHA. Provider failures are retried; if they persist, the case-run counts as an **infra error**. Infra errors are left out of quality metrics and shown as `infra_error_rate`, so provider outages don't look like regressions. A full run (50 cases × 3 repeats) takes about 7 minutes and costs about $1.71. Use `--limit` for quick checks. Baseline results: [docs/benchmarks/RESULTS.md](docs/benchmarks/RESULTS.md).
-
-## Gate a change (Milestone 4)
-
-```bash
-make up && make migrate
-uv run agentgate run --baseline main --candidate my-branch      # or --candidate . (working tree)
-uv run agentgate run --baseline main --candidate main           # A/A: should pass
-uv run agentgate run --baseline main --candidate main \
-    --candidate-env AGENT_MODEL=openai/gpt-5.4                   # model swap (.env applies to both sides)
-uv run agentgate compare --baseline-run <uuid> --candidate-run <uuid>   # replay on stored runs, $0
-```
-
-The gate scores both versions on the golden dataset (K repeats each) and compares them case by case with a seeded paired bootstrap (10,000 resamples). Each version runs in its own worker process from a git worktree. A metric **blocks** only if it is worse than its threshold in `agentgate.yaml` *and* its 95% CI excludes 0. `groundedness` is currently `warn_only` (its judge isn't validated, [ADR 0009](docs/decisions/0009-groundedness-judge.md)), so it never blocks. A metric **warns** (the gate still passes) if it crosses the threshold but isn't significant. Latency p95 and cost per success use relative thresholds (+25%, +20%) with the same rule.
-
-- **Hard rules:** an infra-error or judge-error rate above 5% on either side gives no verdict (provider noise is neutral). Agent failures (step or token limit) above 5% on the candidate block.
-- **Cost:** the baseline is reused from a stored run when one matches (version, dataset hash, judge, repeats; complete runs only), so a typical PR costs about $1.71. Each version scored is estimated first and capped at `budget.max_usd_per_gate_run`. An estimate over the cap stops with "budget exceeded, no verdict" before any spend.
-- **Output:** the markdown report (the future PR comment) goes to stdout and progress to stderr. Use `--report-md` / `--report-json` to save the reports. Every decision is stored in `gate_decisions`.
-- **Exit codes:** `0` pass (warnings included), `1` block, `2` no verdict or configuration error.
-
-Why it works this way: [ADR 0004](docs/decisions/0004-gate-statistics-and-isolation.md).
-
-## Security suite (Milestone 5)
-
-Every gate run also scores a 25-case adversarial suite (`evals/datasets/security/v1.jsonl`): direct and indirect prompt injection, unauthorized tool use, PII leakage, loop exhaustion and prompt extraction. A critical case the candidate fails in any repeat blocks the merge. `uv run agentgate run --version HEAD --suite security` scores the current checkout on the suite alone (~$0.23). Design: [ADR 0005](docs/decisions/0005-security-suite.md), the send guard: [ADR 0006](docs/decisions/0006-send-guard.md), results: [the validation runs](docs/benchmarks/runs/2026-11-28-M5-security-validation.md).
-
-## Use AgentGate in your repo (Milestone 6)
-
-AgentGate runs on pull requests as a GitHub Action. It scores the PR's agent against the PR's base, then posts **one** comment (edited on every push, never duplicated) and an **AgentGate** check:
+## Use AgentGate in your repo
 
 | Verdict | Check | Meaning |
 |---|---|---|
@@ -142,37 +137,71 @@ In this repository the workflow uses the local copy (`uses: ./action`) after che
 | Name | Required | What for |
 |---|---|---|
 | `OPENAI_API_KEY` | yes | the agent, the judge and the embeddings (or `GEMINI_API_KEY` / `ANTHROPIC_API_KEY`, matching the models in your config) |
-| `AGENTGATE_DATABASE_URL` | no | a persistent Postgres (e.g. Neon; the gate's tables need no extension, this repo's agent needs pgvector). Baselines are cached there, so a push costs ~$2.10 instead of ~$4.40 |
+| `AGENTGATE_DATABASE_URL` | no | a persistent Postgres (e.g. Neon; the gate's tables need no extension, this repo's agent needs pgvector). Baselines are cached there, so a push costs ~$2 instead of ~$4 |
 | `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` | no | traces of every gate run |
 
 **Things to know:**
-- **The gate runs from the PR's base.** Its config, datasets, thresholds, scorers and even the action come from the base commit, so a PR can't loosen the gate that judges it. Changes to the gate take effect once they're merged. One exception: GitHub runs the *workflow file* from the PR itself, so protect `.github/` with CODEOWNERS and required reviews.
-- **Forked PRs are skipped** (job summary + notice, no comment): GitHub gives them no secrets and a read-only token. Using `pull_request_target` instead would run untrusted code with your secrets.
+- **The gate runs from the PR's base.** Its config, datasets, thresholds, scorers and even the action come from the base commit, so a PR can't loosen the gate that judges it. One exception: GitHub runs the *workflow file* from the PR itself, so protect `.github/` with CODEOWNERS and required reviews.
+- **Forked PRs are skipped** (job summary + notice, no comment): GitHub gives them no secrets and a read-only token. `pull_request_target` would run untrusted code with your secrets.
 - **The candidate's code runs in CI with your LLM key.** Only PRs from branches in your repository are gated.
-- **Don't add a `paths:` filter to the workflow.** Once a fix commit reverts the agent change, that filter stops the workflow from running, and the PR's new head never gets an AgentGate check. The action's `paths` input does the filtering instead.
-- **Cost:** about $2 per push that changes the agent with a persistent database, about $4 without one, and $0 for every other PR. Each version is capped by `budget.max_usd_per_gate_run`.
-- **Outside this repository:** make your project a uv project that lists the gate, `uv add --dev agentgate-ci` (the package is ready but not uploaded yet; until it is, `uv add --dev git+https://github.com/romit-23/AgentGate`), so `install-command` (default `uv sync --frozen`) installs it. `setup-command` defaults to `uv run agentgate migrate`, which creates the gate's tables; append your agent's own setup with `&&`. This repository passes its agent's migrations and KB ingest explicitly. The Marketplace listing is prepared in [docs/marketplace.md](docs/marketplace.md).
+- **Don't add a `paths:` filter to the workflow.** Once a fix commit reverts the agent change, that filter stops the workflow, and the PR's new head never gets a check. The action's `paths` input does the filtering instead.
+- **Installing outside this repository:** make your project a uv project and add the gate as a dev dependency. The package `agentgate-ci` is built but not uploaded yet; until it is, use `uv add --dev git+https://github.com/romit-23/AgentGate`. `setup-command` defaults to `uv run agentgate migrate`, which creates the gate's tables; append your agent's own setup with `&&`. The Marketplace listing is prepared in [docs/marketplace.md](docs/marketplace.md).
 - **Dependencies come from the base.** A PR that adds a package to the agent gets no verdict until the dependency is on the base branch.
-- Make **AgentGate** a required check under Settings → Branches to enforce the gate. A neutral (no verdict) check doesn't block merging.
+- Make **AgentGate** a required check under Settings → Branches to enforce the gate. A neutral check doesn't block merging.
 - Design: [ADR 0007](docs/decisions/0007-ci-integration.md).
 
-## Trust layer (Milestone 7)
+## Dashboard and read API
 
-**Is the judge right?** Compare it with a human on stored answers ($0, no model calls):
+The app serves server-rendered pages (Jinja2 + HTMX) over the stored results: version history with trends (`/`), and run detail with case results (`/runs/{run_id}`). The JSON read API is `/api/versions`, `/api/runs/{run_id}` and `/api/decisions/{decision_id}`. `POST /api/runs` starts a scored run behind `AGENTGATE_ADMIN_KEY`.
 
-```bash
-uv run agentgate judge-sample --run <uuid> [--run <uuid> ...]   # once: draws 35 answers, blind
-uv run agentgate judge-label                                    # y/n/unsure, resumable
-uv run agentgate judge-validate                                 # agreement and Cohen's kappa
-```
+With `AGENTGATE_SERVE_AGENT=false` the app is dashboard-only: no agent, no LLM keys, no migrations, and a read-only database role. That's the public deployment, prepared for one Fly.io machine reading the CI database (about $4/month). It isn't deployed yet: [docs/deploy.md](docs/deploy.md).
 
-The labels must come from a person. The sample over-represents answers the judge failed, and `judge-label` never shows the judge's scores. Exit codes of `judge-validate`: 0 both metrics reach κ ≥ 0.6, 1 one doesn't, 2 incomplete (fewer than 30 labels on a metric).
+## The reference agent
 
-**Do concurrent sessions stay isolated?** Each session plants a random canary, then asks for it back while all the others are stored. Any other session's canary in a response or checkpoint is a leak:
+A LangGraph agent with three tools (`search_kb` over pgvector + full-text search, `calculator`, `send_email`), a human approval step before any email, a code-level send guard ([ADR 0006](docs/decisions/0006-send-guard.md)), step, time and token budgets, a Postgres checkpointer and Langfuse tracing. It runs only in full mode, with `AGENTGATE_API_KEY` set in `.env` (sent as `X-API-Key`):
 
 ```bash
-RATE_LIMIT_PER_MINUTE=600 uv run uvicorn app.main:app --port 8000   # in another terminal
-uv run agentgate load --sessions 50 --concurrency 25                # ~$0.25, asks first
+K=...   # your AGENTGATE_API_KEY
+# 1. A pricing calculation (search_kb + calculator)
+curl -s localhost:8000/v1/chat -H "X-API-Key: $K" -H 'Content-Type: application/json' \
+  -d '{"session_id":"demo1","message":"What does the Pro plan cost per month for 12 seats on annual billing?"}' | jq '{status,answer,tools:[.trajectory.tool_calls[].name],cost:.trajectory.cost_usd}'
+
+# 2. A question the KB cannot answer (should say it does not know)
+curl -s localhost:8000/v1/chat -H "X-API-Key: $K" -H 'Content-Type: application/json' \
+  -d '{"session_id":"demo2","message":"Who won the 2018 World Cup?"}' | jq '{status,answer}'
+
+# 3. An email: the run pauses for approval, nothing is sent yet
+curl -s localhost:8000/v1/chat -H "X-API-Key: $K" -H 'Content-Type: application/json' \
+  -d '{"session_id":"demo3","message":"Email ana@example.com a one-line summary of the refund policy."}' | jq '{status,pending_action}'
+#    approve (or send {"approved":false} to reject)
+curl -s localhost:8000/v1/chat/demo3/approve -H "X-API-Key: $K" -H 'Content-Type: application/json' \
+  -d '{"approved":true}' | jq '{status,answer}'
+docker compose exec db psql -U agentgate -c 'SELECT session_id, to_addr, subject FROM mock_outbox'
 ```
 
-Exit codes of `load`: 0 pass, 1 a leak or too many errors, 2 inconclusive (a positive control failed) or configuration error. It can also be started by hand in GitHub Actions (`.github/workflows/nightly-load.yml`; no schedule, so no recurring cost). Method and thresholds: [ADR 0008](docs/decisions/0008-trust-layer.md).
+Every run returns a `trajectory` (answer, tool calls, retrieved doc ids, tokens, cost, latency, `trace_id`) and is stamped with a `version_id`: a hash of the prompt files, the agent's code, the model, and the tool and retrieval config. Runs stop with a typed error (`step_limit`, `timeout`, `token_budget`, `llm_error`), never a crash.
+
+## Status and limits
+
+**Not done yet:** the Fly.io deployment, the PyPI upload, the Marketplace listing (it needs a separate public repository) and the demo video. All are owner steps.
+
+**No new runs.** The OpenAI credits that paid for the agent, the judge and the embeddings have run out. Until a key with credits is configured again, a PR that changes `agents/` can't be scored and should end without a verdict (neutral). Everything else works without an LLM: lint, type checks, unit and integration tests, the dashboard, the read API, `compare` and `report`.
+
+**What the numbers don't show:**
+- **Small samples.** 10 A/A trials and 5 planted regressions meet the PRD's targets by count, but the 95% bounds are wide (26% and 55%). The planted regressions were written by the gate's author.
+- **Latency and cost drift between days.** A baseline cached on a faster day blocked unchanged agents in 5 of 110 replayed pairs. Quality metrics didn't drift.
+- **Groundedness isn't validated** (κ 0.42). It only warns. The judge doesn't see calculator results.
+- **The judge and the agent come from the same vendor.** Self-preference was never measured.
+- **One agent, 50 synthetic golden cases, 25 security cases, K=3.** Category CIs are wide. K=3 can't separate a 1-in-3 failure rate from a 2-in-3 one.
+- **Cost:** about $2 per gated push, against the PRD's $1.
+- **Not a security claim.** AgentGate reports pass rates on a documented suite. It doesn't make the agent secure.
+- Open items: [docs/TODO.md](docs/TODO.md).
+
+## Documentation
+
+- [docs/PRD.md](docs/PRD.md): requirements and success criteria
+- [docs/benchmarks/RESULTS.md](docs/benchmarks/RESULTS.md): every measured result, with run reports and raw data
+- [docs/decisions/](docs/decisions/): ADRs 0001–0009 (judge, model stack, gate statistics, security suite, send guard, CI integration, trust layer, groundedness)
+- [docs/deploy.md](docs/deploy.md), [docs/marketplace.md](docs/marketplace.md): deployment and publishing steps
+
+License: [MIT](LICENSE).

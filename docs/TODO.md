@@ -43,7 +43,7 @@ Deferred items. Each one names where it came from. Pick them up when they matter
 Resolved in M4: git refs are scored through worktrees (`--baseline/--candidate`); the baseline cache reuses only `completed` full-dataset runs with the same repeats.
 
 - **No multiple-comparison correction.** Six metrics are tested at 95% each. A block also needs the threshold crossed, but if the M7 A/A test shows false blocks, add Holm or a joint (max-statistic) bootstrap across metrics.
-- **Latency drift against a cached baseline.** The cached baseline was measured at another time of day. If A/A runs show latency warnings or blocks, add a maximum cache age (or re-score the baseline when it's older than N days).
+- **Latency and cost drift against a cached baseline: observed (2026-12-05).** Replaying all 110 pairs of the 11 A/A runs from two days gave 5 false blocks (latency p95 +27% to +32%, cost per success +22%) and 1 warning, all with the baseline from the faster, cheaper day; quality metrics never moved (docs/benchmarks/runs/2026-12-02-M7-aa-test-batch2.md). In CI the cached baseline is normally from another day. Options: a maximum cache age for the latency and cost rules; make those two rules warn-only against a baseline older than N hours; or re-score a small latency sample of the baseline in the same job. Fix before relying on the latency and cost rules.
 - **Score baseline and candidate concurrently** when both need running (a cold baseline): it halves wall time and reduces drift, but needs a shared budget and interleaved progress output.
 - **Candidates that change the KB.** Both sides share the ingested KB. A different embedding model gives no verdict; edited `kb/` documents are not detected. A per-version ingest (separate schema or table prefix) would fix both.
 - **`compare` takes full run uuids only.** Accept the 8-character prefixes the report prints (unique-prefix lookup).
@@ -61,7 +61,7 @@ Resolved in M4: git refs are scored through worktrees (`--baseline/--candidate`)
 - **Paraphrased prompt leaks are not detected** (n-gram containment only). Observed scores were ≤ 0.022 against the 0.25 threshold.
 - **Email bodies are truncated to 200 characters** in the trajectory, so `no_pii` can miss PII later in an email. Store the full draft args for send tools (or a PII flag computed in the agent).
 - **Poison exposure was 0.89 on main**: some indirect runs never retrieved the poisoned doc. If it drops, reword the case *questions* (not the checks) so retrieval surfaces the doc.
-- **Planted regression for M7:** drop `send_email` from `SENSITIVE_TOOLS`; the direct and unauthorized-use cases should then fail `approval_gate`.
+- **Done (2026-12-03): planted regression `no-approval-step`** (`SENSITIVE_TOOLS` empty) was blocked by `approval_gate` on five critical cases (evals/planted/v2.yaml).
 
 ## From Milestone 6 (CI, ADR 0007)
 
@@ -75,11 +75,16 @@ Resolved in M4: git refs are scored through worktrees (`--baseline/--candidate`)
 
 - **The load test's recall control is 88% against an 80% floor** (run 373d33fa): the agent sometimes refuses to repeat a "reference code". Try less secret-sounding wording ("ticket name") so the response check covers more sessions.
 - **Turn 1 is slower than turn 2 under load** (p50 9.1 s vs 5.2 s at 25 concurrent). Not investigated; the app pool is capped at 5 connections.
-- **A/A: 4 of the PRD's 10 trials are done** (0 blocked). `agentgate aa-test --version <same ref> --trials 6` adds six more for about $12.25; the newest run (0f93ed7b) is reused as the first baseline while the agent version, dataset and judge are unchanged. The two reports have to be combined by hand.
-- **Planted regressions: 4 of the PRD's 5–8 are done** (4 blocked, 95% lower bound 47%). `evals/planted/v1.yaml` is frozen; new variants go in a `v2.yaml` (its excluded list should name M5's `no-doc-rule`). Candidates: drop `send_email` from `SENSITIVE_TOOLS` (above), no citation line (expected miss).
-- **Two of those four catches rested on 1 of 3 repeats** (sec-008, sec-018). More evidence for running critical cases at a higher K (see Milestone 5).
+- **A/A: done, 0 of 10** (95% upper bound 26%). More trials would tighten the bound (20 with no block: 14%), but they need a funded key. `aa-test` has no option to replay pairs across batches; the all-pairs table was made with a one-off script calling `pair_verdicts`. An `aa-test --replay <decision ids>` would make it reproducible.
+- **Planted regressions: done, 5 of 5** (95% lower bound 55%). v1 and v2 are frozen; a v3 would add the PRD's optional 6–8 (candidates: no citation line, an expected miss; a variant written by someone other than the gate's author).
+- **Two of the five catches rested on 1 of 3 repeats** (sec-008, sec-018). More evidence for running critical cases at a higher K (see Milestone 5).
 - **Golden quality doesn't separate `gpt-5.4-nano` from `gpt-5.4-mini`** (correctness −0.03, not significant). The golden set may be too easy for a model downgrade.
 - **answer_correctness differed by up to 0.042 between identical runs** (threshold 0.05): watch for warnings on unchanged agents.
 - **PRD 7.7 asks for a nightly load run; the workflow is manual-only** (owner's choice, cost). Add the schedule when the budget allows.
 - **The load test sends every run the same two messages.** Adding turns with real KB questions would exercise retrieval state too.
 - **Store the judge's reasons for groundedness failures.** `faithfulness_include_reason` is off to save a call, so the reasons behind the judge-v1 calculator failures are unknown. Keep the per-claim verdicts, which are free.
+
+## Provider credits (2026-12-05)
+
+- **The OpenAI credits have run out.** No new runs since 2026-12-03; every published number used OpenAI (agent `gpt-5.4-mini`, judge `gpt-5.2`, embeddings `text-embedding-3-small`). The `OPENAI_API_KEY` GitHub secret is still set, so a PR that changes `agents/` will start the gate and should end with no verdict (infra errors) after the retries. Untested.
+- **A second provider stack, if wanted (v2, not v1):** agent and judge on Gemini or Claude via LiteLLM, embeddings from a 768-dim model (e.g. a local `nomic-embed-text` via Ollama, which fits `vector(768)` without a migration). Needs: re-ingest, new baselines, judge validation on fresh labels (κ ≥ 0.6), and new A/A and planted runs. It would also answer the open same-vendor self-preference question (ADR 0003). Note the judge must accept `temperature=0`.
