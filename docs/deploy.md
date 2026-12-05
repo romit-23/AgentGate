@@ -121,7 +121,7 @@ GitHub sign-in, sessions, `/app` and `/app/settings` (`web/accounts.py`). They s
 - Permissions: only the mandatory **Metadata: read**.
 - Installable on any account.
 - GitHub asks for a private key before the App can be installed. Phase 3 needs it for installation events; generate it then and keep the `.pem` out of the repo and chat.
-- Then "Generate a new client secret" and put it, with the Client ID and the App's URL name, in `.env`: `GITHUB_APP_CLIENT_ID`, `GITHUB_APP_CLIENT_SECRET`, `GITHUB_APP_SLUG`. Never in the repo or chat.
+- Then Credentials → Client secrets → **New secret** (GitHub shows it once) and put it, with the Client ID and the App's URL name, in `.env`: `GITHUB_APP_CLIENT_ID`, `GITHUB_APP_CLIENT_SECRET`, `GITHUB_APP_SLUG`. Never in the repo or chat.
 
 **2. The database.** The website has its own (Neon free in production). Locally, on the compose Postgres:
 ```bash
