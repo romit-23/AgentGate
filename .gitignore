@@ -32,3 +32,4 @@ htmlcov/
 
 # Static dashboard export (make site)
 /site/
+/web-site/
