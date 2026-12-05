@@ -59,7 +59,7 @@ The pairs share runs, so they aren't 110 independent trials, and 4.5% isn't a fa
 - **Quality metrics didn't drift.** In all 110 pairs, no quality metric warned or blocked. Over the 11 runs, answer_correctness spans 0.042 against a threshold of 0.05, the same span as in batch 1.
 - **Latency and cost did.** Batch 2 was faster and cheaper per success. When a fast batch-2 run is the baseline, the slowest batch-1 run (`fb8dc321`, the cold first baseline, p95 9.2 s) and two higher-cost runs cross the +25% and +20% thresholds with CIs that exclude 0.
 - **In CI this is the normal case.** A cached baseline was scored on another day by design. The 10 sequential trials can't show this, because each trial's baseline was scored minutes before its candidate. The M4 TODO "latency drift against a cached baseline" is now observed, not hypothetical.
-- **Options, none built:** a maximum cache age for the latency and cost rules, re-scoring the baseline's latency in the same job (expensive), or making latency and cost warn-only until one of those exists. Listed in [TODO](../../TODO.md).
+- **Fixed on 2026-12-05 by [ADR 0010](../../decisions/0010-time-dependent-metrics.md):** latency and cost block only when both runs finished within 12 h of each other. Replayed, the 110 pairs give 0 blocks and 6 warnings ([data](../data/age-rule-replay.json)). The tables above show the verdicts under the rule in force when the trials ran.
 
 ## Limits
 - **10 trials, not independent.** Each baseline is the previous trial's candidate, as with the real cache, so the 26% bound is optimistic.
