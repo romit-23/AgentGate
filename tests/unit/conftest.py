@@ -8,6 +8,7 @@ off in tests/conftest.py, before any test module imports litellm.
 from __future__ import annotations
 
 import ipaddress
+import os
 import socket
 from typing import Any
 
@@ -54,6 +55,16 @@ def _guarded_getaddrinfo(host: Any, *args: Any, **kwargs: Any) -> Any:
     if host is not None and not _is_local((host, 0)):
         raise _block(host)
     return _original_getaddrinfo(host, *args, **kwargs)
+
+
+@pytest.fixture(autouse=True)
+def _no_website_config(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The website's tests build their settings explicitly. Importing LiteLLM copies `.env`
+    into `os.environ`, so without this a developer's real `WEB_*` / `GITHUB_APP_*` values
+    would leak into every later test (accounts on, a real client id)."""
+    for name in list(os.environ):
+        if name.startswith(("WEB_", "GITHUB_APP_")):
+            monkeypatch.delenv(name)
 
 
 @pytest.fixture(autouse=True)
