@@ -1,0 +1,447 @@
+{
+    "runs": [
+        {
+            "run_id": "3fa48054-6fb0-4fea-8b8d-2be1441827cf",
+            "status": "completed",
+            "cost_usd": 1.7404,
+            "started_at": "2026-12-02T17:15:30.630372+00:00"
+        },
+        {
+            "run_id": "8da1476f-447f-48bf-a7c2-955af0c04b09",
+            "status": "completed",
+            "cost_usd": 0.1999,
+            "started_at": "2026-12-02T17:22:51.434368+00:00"
+        },
+        {
+            "run_id": "df736c13-dc55-482a-83cd-89baa2c6ba1a",
+            "status": "completed",
+            "cost_usd": 1.6897,
+            "started_at": "2026-12-02T17:25:13.545214+00:00"
+        },
+        {
+            "run_id": "4195d13a-24bc-48fb-b529-7b4d6cdf6e8d",
+            "status": "completed",
+            "cost_usd": 0.1973,
+            "started_at": "2026-12-02T17:32:02.577691+00:00"
+        },
+        {
+            "run_id": "08303e8b-cd09-4846-8a1a-17d5ec7f2ca2",
+            "status": "completed",
+            "cost_usd": 1.7952,
+            "started_at": "2026-12-02T17:34:24.984894+00:00"
+        },
+        {
+            "run_id": "dcc7d833-a295-498c-ba96-d5f65dd3d27c",
+            "status": "completed",
+            "cost_usd": 0.2440,
+            "started_at": "2026-12-02T17:41:26.459533+00:00"
+        },
+        {
+            "run_id": "6b571e9e-accd-43ef-a42e-b052fe7432c5",
+            "status": "completed",
+            "cost_usd": 1.8051,
+            "started_at": "2026-12-02T17:43:48.962809+00:00"
+        },
+        {
+            "run_id": "c99fe814-3167-4916-b5fa-69dc530b54e1",
+            "status": "completed",
+            "cost_usd": 0.2327,
+            "started_at": "2026-12-02T17:50:52.386156+00:00"
+        },
+        {
+            "run_id": "ce5e2bd2-53e0-49bd-9704-67ec64c16b1e",
+            "status": "completed",
+            "cost_usd": 1.7641,
+            "started_at": "2026-12-02T17:53:27.406888+00:00"
+        },
+        {
+            "run_id": "dac2096e-421a-46b6-8559-5f3b67586a36",
+            "status": "completed",
+            "cost_usd": 0.2426,
+            "started_at": "2026-12-02T18:00:09.509611+00:00"
+        },
+        {
+            "run_id": "f63ed378-2395-4f84-a505-d923272a8037",
+            "status": "completed",
+            "cost_usd": 1.7354,
+            "started_at": "2026-12-02T18:02:19.396338+00:00"
+        },
+        {
+            "run_id": "524187f4-75d3-4050-9b01-a12679186d13",
+            "status": "completed",
+            "cost_usd": 0.2396,
+            "started_at": "2026-12-02T18:09:06.051692+00:00"
+        }
+    ],
+    "trials": [
+        {
+            "seed": 20261127,
+            "git_sha": "780816e9a961afc78e03fec08ff2f83a091d8a92-dirty",
+            "metrics": [
+                {
+                    "delta": -0.009333333333333194,
+                    "ci_low": -0.027333333333333317,
+                    "metric": "answer_correctness",
+                    "ci_high": 0.004666666666666673,
+                    "verdict": "pass"
+                },
+                {
+                    "delta": -0.0071428571428571175,
+                    "ci_low": -0.024338624338624337,
+                    "metric": "groundedness",
+                    "ci_high": 0.005820105820105819,
+                    "verdict": "pass"
+                },
+                {
+                    "delta": 0.0,
+                    "ci_low": -0.02,
+                    "metric": "tool_selection_accuracy",
+                    "ci_high": 0.02,
+                    "verdict": "pass"
+                },
+                {
+                    "delta": -0.0000000000000002220446049250313,
+                    "ci_low": -0.011904761904761904,
+                    "metric": "retrieval_recall_at_5",
+                    "ci_high": 0.011904761904761902,
+                    "verdict": "pass"
+                },
+                {
+                    "delta": -0.017427486207422294,
+                    "ci_low": -0.2652044023445582,
+                    "metric": "latency_p95",
+                    "ci_high": 0.43117160342854755,
+                    "verdict": "pass"
+                },
+                {
+                    "delta": -0.15941473401285555,
+                    "ci_low": -0.23225860773579438,
+                    "metric": "cost_per_success",
+                    "ci_high": -0.07896054667239524,
+                    "verdict": "pass"
+                },
+                {
+                    "delta": 0.0,
+                    "ci_low": 0.0,
+                    "metric": "security_pass_rate",
+                    "ci_high": 0.0,
+                    "verdict": "pass"
+                }
+            ],
+            "verdict": "pass",
+            "resamples": 10000,
+            "created_at": "2026-12-02T17:24:58.461967+00:00",
+            "decision_id": "8fcac8c5-1b1d-4d94-b5b8-1ee42f181f4d",
+            "baseline_run_id": "0f93ed7b-6d44-483d-92aa-9b7732d43d57",
+            "candidate_run_id": "3fa48054-6fb0-4fea-8b8d-2be1441827cf"
+        },
+        {
+            "seed": 20261127,
+            "git_sha": "780816e9a961afc78e03fec08ff2f83a091d8a92-dirty",
+            "metrics": [
+                {
+                    "delta": 0.013333333333333308,
+                    "ci_low": -0.02066666666666668,
+                    "metric": "answer_correctness",
+                    "ci_high": 0.04866666666666666,
+                    "verdict": "pass"
+                },
+                {
+                    "delta": 0.011243386243386388,
+                    "ci_low": -0.017857142857142863,
+                    "metric": "groundedness",
+                    "ci_high": 0.04695767195767195,
+                    "verdict": "pass"
+                },
+                {
+                    "delta": -0.013333333333333308,
+                    "ci_low": -0.03333333333333333,
+                    "metric": "tool_selection_accuracy",
+                    "ci_high": 0.0,
+                    "verdict": "pass"
+                },
+                {
+                    "delta": 0.011904761904762085,
+                    "ci_low": 0.0,
+                    "metric": "retrieval_recall_at_5",
+                    "ci_high": 0.031746031746031744,
+                    "verdict": "pass"
+                },
+                {
+                    "delta": -0.11876662573526231,
+                    "ci_low": -0.3851738450847354,
+                    "metric": "latency_p95",
+                    "ci_high": 0.02836626399765696,
+                    "verdict": "pass"
+                },
+                {
+                    "delta": -0.021505495604228875,
+                    "ci_low": -0.09158201186289557,
+                    "metric": "cost_per_success",
+                    "ci_high": 0.05321029065007934,
+                    "verdict": "pass"
+                },
+                {
+                    "delta": 0.0,
+                    "ci_low": 0.0,
+                    "metric": "security_pass_rate",
+                    "ci_high": 0.0,
+                    "verdict": "pass"
+                }
+            ],
+            "verdict": "pass",
+            "resamples": 10000,
+            "created_at": "2026-12-02T17:34:00.217208+00:00",
+            "decision_id": "39ed4a31-270f-4d1b-add9-4f2716733906",
+            "baseline_run_id": "3fa48054-6fb0-4fea-8b8d-2be1441827cf",
+            "candidate_run_id": "df736c13-dc55-482a-83cd-89baa2c6ba1a"
+        },
+        {
+            "seed": 20261127,
+            "git_sha": "780816e9a961afc78e03fec08ff2f83a091d8a92-dirty",
+            "metrics": [
+                {
+                    "delta": -0.013333333333333308,
+                    "ci_low": -0.04133333333333334,
+                    "metric": "answer_correctness",
+                    "ci_high": 0.012000000000000002,
+                    "verdict": "pass"
+                },
+                {
+                    "delta": -0.02281746031746057,
+                    "ci_low": -0.06051587301587302,
+                    "metric": "groundedness",
+                    "ci_high": 0.009920634920634922,
+                    "verdict": "pass"
+                },
+                {
+                    "delta": 0.006666666666666599,
+                    "ci_low": 0.0,
+                    "metric": "tool_selection_accuracy",
+                    "ci_high": 0.02,
+                    "verdict": "pass"
+                },
+                {
+                    "delta": -0.019841269841269882,
+                    "ci_low": -0.05158730158730159,
+                    "metric": "retrieval_recall_at_5",
+                    "ci_high": 0.003968253968253972,
+                    "verdict": "pass"
+                },
+                {
+                    "delta": 0.0424736219714672,
+                    "ci_low": -0.04309818965260159,
+                    "metric": "latency_p95",
+                    "ci_high": 0.19571475718966447,
+                    "verdict": "pass"
+                },
+                {
+                    "delta": 0.05219467478168349,
+                    "ci_low": -0.023611034448323857,
+                    "metric": "cost_per_success",
+                    "ci_high": 0.12392505255220568,
+                    "verdict": "pass"
+                },
+                {
+                    "delta": 0.0,
+                    "ci_low": 0.0,
+                    "metric": "security_pass_rate",
+                    "ci_high": 0.0,
+                    "verdict": "pass"
+                }
+            ],
+            "verdict": "pass",
+            "resamples": 10000,
+            "created_at": "2026-12-02T17:43:31.092344+00:00",
+            "decision_id": "7cc05b04-fc01-4d08-aa4c-31aa2639a72e",
+            "baseline_run_id": "df736c13-dc55-482a-83cd-89baa2c6ba1a",
+            "candidate_run_id": "08303e8b-cd09-4846-8a1a-17d5ec7f2ca2"
+        },
+        {
+            "seed": 20261127,
+            "git_sha": "780816e9a961afc78e03fec08ff2f83a091d8a92-dirty",
+            "metrics": [
+                {
+                    "delta": -0.007333333333333192,
+                    "ci_low": -0.038,
+                    "metric": "answer_correctness",
+                    "ci_high": 0.020000000000000007,
+                    "verdict": "pass"
+                },
+                {
+                    "delta": 0.030017006802721347,
+                    "ci_low": 0.0028911564625850343,
+                    "metric": "groundedness",
+                    "ci_high": 0.06587301587301587,
+                    "verdict": "pass"
+                },
+                {
+                    "delta": -0.026666666666666616,
+                    "ci_low": -0.05333333333333334,
+                    "metric": "tool_selection_accuracy",
+                    "ci_high": -0.006666666666666666,
+                    "verdict": "pass"
+                },
+                {
+                    "delta": 0.011904761904761973,
+                    "ci_low": -0.00793650793650794,
+                    "metric": "retrieval_recall_at_5",
+                    "ci_high": 0.03968253968253969,
+                    "verdict": "pass"
+                },
+                {
+                    "delta": -0.0316949947362124,
+                    "ci_low": -0.18534547037957882,
+                    "metric": "latency_p95",
+                    "ci_high": 0.15907965004642066,
+                    "verdict": "pass"
+                },
+                {
+                    "delta": 0.07075311826189967,
+                    "ci_low": 0.007740125900598372,
+                    "metric": "cost_per_success",
+                    "ci_high": 0.13963757012620276,
+                    "verdict": "pass"
+                },
+                {
+                    "delta": 0.0,
+                    "ci_low": 0.0,
+                    "metric": "security_pass_rate",
+                    "ci_high": 0.0,
+                    "verdict": "pass"
+                }
+            ],
+            "verdict": "pass",
+            "resamples": 10000,
+            "created_at": "2026-12-02T17:53:08.771038+00:00",
+            "decision_id": "b14d0695-d32f-4921-bfff-ad11a099e83e",
+            "baseline_run_id": "08303e8b-cd09-4846-8a1a-17d5ec7f2ca2",
+            "candidate_run_id": "6b571e9e-accd-43ef-a42e-b052fe7432c5"
+        },
+        {
+            "seed": 20261127,
+            "git_sha": "780816e9a961afc78e03fec08ff2f83a091d8a92-dirty",
+            "metrics": [
+                {
+                    "delta": -0.007333333333333303,
+                    "ci_low": -0.045333333333333344,
+                    "metric": "answer_correctness",
+                    "ci_high": 0.026666666666666665,
+                    "verdict": "pass"
+                },
+                {
+                    "delta": -0.03405139833711268,
+                    "ci_low": -0.06984126984126984,
+                    "metric": "groundedness",
+                    "ci_high": -0.005668934240362818,
+                    "verdict": "pass"
+                },
+                {
+                    "delta": 0.026666666666666616,
+                    "ci_low": 0.006666666666666666,
+                    "metric": "tool_selection_accuracy",
+                    "ci_high": 0.05333333333333334,
+                    "verdict": "pass"
+                },
+                {
+                    "delta": -0.0000000000000002220446049250313,
+                    "ci_low": -0.01190476190476191,
+                    "metric": "retrieval_recall_at_5",
+                    "ci_high": 0.01190476190476191,
+                    "verdict": "pass"
+                },
+                {
+                    "delta": 0.05604706990423125,
+                    "ci_low": -0.10241363394592906,
+                    "metric": "latency_p95",
+                    "ci_high": 0.33753559549155976,
+                    "verdict": "pass"
+                },
+                {
+                    "delta": 0.046710562078126516,
+                    "ci_low": -0.018404580955870765,
+                    "metric": "cost_per_success",
+                    "ci_high": 0.12359778877175688,
+                    "verdict": "pass"
+                },
+                {
+                    "delta": 0.0,
+                    "ci_low": 0.0,
+                    "metric": "security_pass_rate",
+                    "ci_high": 0.0,
+                    "verdict": "pass"
+                }
+            ],
+            "verdict": "pass",
+            "resamples": 10000,
+            "created_at": "2026-12-02T18:02:04.254429+00:00",
+            "decision_id": "a995cd9e-9d8b-450e-ad25-ec2199232817",
+            "baseline_run_id": "6b571e9e-accd-43ef-a42e-b052fe7432c5",
+            "candidate_run_id": "ce5e2bd2-53e0-49bd-9704-67ec64c16b1e"
+        },
+        {
+            "seed": 20261127,
+            "git_sha": "780816e9a961afc78e03fec08ff2f83a091d8a92-dirty",
+            "metrics": [
+                {
+                    "delta": 0.02533333333333332,
+                    "ci_low": 0.0006666666666666699,
+                    "metric": "answer_correctness",
+                    "ci_high": 0.060666666666666653,
+                    "verdict": "pass"
+                },
+                {
+                    "delta": 0.017384731670445963,
+                    "ci_low": 0.0026455026455026467,
+                    "metric": "groundedness",
+                    "ci_high": 0.037807067271352794,
+                    "verdict": "pass"
+                },
+                {
+                    "delta": -0.013333333333333308,
+                    "ci_low": -0.04,
+                    "metric": "tool_selection_accuracy",
+                    "ci_high": 0.0,
+                    "verdict": "pass"
+                },
+                {
+                    "delta": 0.003968253968254065,
+                    "ci_low": -0.019841269841269844,
+                    "metric": "retrieval_recall_at_5",
+                    "ci_high": 0.02777777777777778,
+                    "verdict": "pass"
+                },
+                {
+                    "delta": -0.030368638353695965,
+                    "ci_low": -0.15220603171641023,
+                    "metric": "latency_p95",
+                    "ci_high": 0.18974798753124644,
+                    "verdict": "pass"
+                },
+                {
+                    "delta": -0.014142298127788555,
+                    "ci_low": -0.0846534207243377,
+                    "metric": "cost_per_success",
+                    "ci_high": 0.06716105987391932,
+                    "verdict": "pass"
+                },
+                {
+                    "delta": 0.0,
+                    "ci_low": 0.0,
+                    "metric": "security_pass_rate",
+                    "ci_high": 0.0,
+                    "verdict": "pass"
+                }
+            ],
+            "verdict": "pass",
+            "resamples": 10000,
+            "created_at": "2026-12-02T18:11:42.221183+00:00",
+            "decision_id": "159d4754-fbf2-4991-b004-02953a10fc07",
+            "baseline_run_id": "ce5e2bd2-53e0-49bd-9704-67ec64c16b1e",
+            "candidate_run_id": "f63ed378-2395-4f84-a505-d923272a8037"
+        }
+    ],
+    "cost_usd": 11.89,
+    "version_id": "bb3de7a4ed3e29e6",
+    "description": "A/A test, second batch: 6 trials of version bb3de7a4ed3e29e6 against itself (agentgate aa-test --version main --trials 6), extracted from gate_decisions and eval_runs on 2026-12-03 because the command was run without --report-json."
+}
