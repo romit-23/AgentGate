@@ -89,11 +89,20 @@ class GateRule(_Strict):
     # Report a significant regression as a warning instead of blocking: for a metric whose
     # measurement isn't validated (ADR 0009).
     warn_only: bool = False
+    # For a metric that drifts with the time of measurement (provider speed, token use): block
+    # only when the baseline and candidate runs finished at most this many hours apart. Further
+    # apart (a cached baseline from another day), a significant regression warns instead.
+    # 110 replayed A/A pairs: 0 false blocks within ~1 h, 5 of 60 at ~46 h (RESULTS.md §8).
+    max_baseline_age_hours: float | None = Field(default=None, gt=0)
 
     @model_validator(mode="after")
     def _critical_failures_block(self) -> GateRule:
         if self.warn_only and self.block_on_any_critical_failure:
             raise ValueError("warn_only cannot be combined with block_on_any_critical_failure")
+        if self.max_baseline_age_hours is not None and self.block_on_any_critical_failure:
+            raise ValueError(
+                "max_baseline_age_hours cannot be combined with block_on_any_critical_failure"
+            )
         return self
 
     @model_validator(mode="after")

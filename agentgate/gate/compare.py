@@ -16,6 +16,7 @@ This module computes; it never decides. Thresholds and hard rules live in policy
 from __future__ import annotations
 
 from collections.abc import Callable
+from datetime import datetime
 from typing import Literal
 
 import numpy as np
@@ -73,6 +74,21 @@ class Comparison(BaseModel):
     seed: int
     resamples: int
     confidence: float
+    # Hours between the two golden runs' finish times (None: a time is missing). Latency and
+    # cost drift between days, so their rules can require runs measured close together.
+    hours_apart: float | None = None
+
+
+def hours_apart(base: RunData, cand: RunData) -> float | None:
+    """Absolute hours between the runs' `finished_at` (ISO 8601); None if either is missing."""
+    if base.run.finished_at is None or cand.run.finished_at is None:
+        return None
+    try:
+        a = datetime.fromisoformat(base.run.finished_at)
+        b = datetime.fromisoformat(cand.run.finished_at)
+        return abs((b - a).total_seconds()) / 3600
+    except (TypeError, ValueError):  # unparseable, or naive vs aware
+        return None
 
 
 def compare_runs(
@@ -121,6 +137,7 @@ def compare_runs(
         seed=cfg.stats.seed,
         resamples=cfg.stats.resamples,
         confidence=cfg.stats.confidence,
+        hours_apart=hours_apart(base, cand),
     )
 
 

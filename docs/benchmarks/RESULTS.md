@@ -13,7 +13,7 @@ This file holds every measured result for AgentGate (PRD section 15). Each run i
 | [5. The gate](#5-the-gate-milestone-4) | Done (2026-11-27) |
 | [6. Load and isolation](#6-load-and-isolation-milestone-7) | Done (2026-11-30): 0 leaks, 50 sessions |
 | [7. Judge validation](#7-judge-validation-milestone-7) | Done (2026-11-30): correctness κ 0.81 ✅, **groundedness κ 0.42 ❌** |
-| [8. A/A test](#8-aa-test-milestone-7) | Done (2026-12-01/02): **0 of 10 blocked**, 95% upper bound 26%. Cross-day pairs show latency/cost drift |
+| [8. A/A test](#8-aa-test-milestone-7) | Done (2026-12-01/02): **0 of 10 blocked**, 95% upper bound 26%. Cross-day latency/cost drift found, fixed by ADR 0010 |
 | [9. Planted regressions](#9-planted-regressions-milestone-7) | Done (2026-12-01/03): **5 of 5 blocked**, 95% lower bound 55% |
 | [10. The gate on real pull requests](#10-the-gate-on-real-pull-requests-milestone-6-and-8) | Done: PR #7 blocked then passed, PR #21 passed |
 | Repeat sensitivity | Milestone 7 phase 2, optional. Not run |
@@ -25,7 +25,7 @@ This file holds every measured result for AgentGate (PRD section 15). Each run i
 
 | Criterion | Target | Measured | Met? |
 |---|---|---|---|
-| False blocks in the A/A test | 0 of 10 | 0 of 10 trials (95% upper bound 26%). Replaying all 110 pairs across two days: 5 blocks, all on latency or cost ([§8](#8-aa-test-milestone-7)) | ✅ by count, with a caveat |
+| False blocks in the A/A test | 0 of 10 | 0 of 10 trials (95% upper bound 26%). All 110 pairs across two days: 5 latency/cost blocks before ADR 0010, 0 after ([§8](#8-aa-test-milestone-7)) | ✅ by count |
 | Planted regressions caught | ≥ 80% | 5 of 5 (95% lower bound 55%), two of them on 1 of 3 repeats | ✅ by count, small sample |
 | Judge–human agreement | κ ≥ 0.6 | answer_correctness 0.81, groundedness 0.42 (now warn-only) | ⚠️ one of two |
 | Gate run time | < 10 min | 7:38 and 8:09 with a cached baseline (PR #21, PR #7 run 5); 13:58 cold | ✅ cached, ❌ cold |
@@ -178,7 +178,9 @@ Full reports: [4 trials (2026-12-01)](runs/2026-12-01-M7-aa-test.md), [6 more (2
 | Spread of answer_correctness over 11 identical runs | 0.891–0.933 (threshold 0.05) |
 | latency p95, batch 1 / batch 2 | 7.6–9.2 s / 7.0–7.9 s |
 
-**The quality metrics held, but latency and cost drift between days.** No quality metric warned or blocked in any of the 110 pairs. All 5 blocks (latency +27% to +32%, cost per success +22%) used a baseline from the faster, cheaper batch 2 against a candidate from batch 1, scored about two days earlier. A cached baseline is normally from another day, so an unchanged agent can be blocked on latency or cost when the provider is slower. Fixes are listed in [TODO](../TODO.md); none is built.
+**The quality metrics held, but latency and cost drift between days.** No quality metric warned or blocked in any of the 110 pairs. All 5 blocks (latency +27% to +32%, cost per success +22%) used a baseline from the faster, cheaper batch 2 against a candidate from batch 1, scored about two days earlier. A cached baseline is normally from another day, so an unchanged agent could be blocked on latency or cost when the provider was slower.
+
+**Fixed by [ADR 0010](../decisions/0010-time-dependent-metrics.md) (2026-12-05), at $0:** latency and cost block only when both runs finished within 12 h of each other; against an older baseline a significant rise warns. Replayed on stored runs ([data](data/age-rule-replay.json)): the 110 pairs give **0 blocks** (6 warnings), and all 25 stored gate decisions keep their verdicts, including the 5 planted catches. The price: in CI, where the cached baseline is usually older than 12 h, a pure latency or cost regression warns instead of blocking.
 
 ## 9. Planted regressions (Milestone 7)
 

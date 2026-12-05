@@ -6,6 +6,9 @@ Per metric (threshold t from agentgate.yaml, always a positive "allowed" amount)
 - relative (latency_p95, cost_per_success): BLOCK if the change > +t and the CI's lower bound is
   > 0; WARN if the change > +t but the CI includes 0; otherwise pass.
 - A `warn_only` rule turns a BLOCK into a WARN (its metric isn't validated, ADR 0009).
+- A rule with `max_baseline_age_hours` turns a BLOCK into a WARN when the two runs finished
+  further apart than that, or when a finish time is unknown: latency and cost drift between
+  days, so only runs measured close together can show a regression (RESULTS.md §8).
 - No CI (too few cases, or undefined): skipped. A skipped metric never blocks.
 A change exactly at the threshold passes.
 
@@ -114,7 +117,19 @@ def _significant(c: MetricComparison) -> bool:
     return c.ci_low > 0 if c.kind == "relative" else c.ci_high < 0
 
 
-def decide_metric(c: MetricComparison, rule: GateRule) -> MetricDecision:
+def stale_baseline(rule: GateRule, hours_apart: float | None) -> bool:
+    """True when the rule needs runs measured close together and these weren't (or unknown)."""
+    limit = rule.max_baseline_age_hours
+    return limit is not None and (hours_apart is None or hours_apart > limit + EPS)
+
+
+def _apart(hours: float | None) -> str:
+    return "an unknown time apart" if hours is None else f"{hours:.0f} h apart"
+
+
+def decide_metric(
+    c: MetricComparison, rule: GateRule, *, hours_apart: float | None = None
+) -> MetricDecision:
     if c.delta is None or c.ci_low is None or c.ci_high is None:
         return MetricDecision(comparison=c, verdict="skipped", reason=c.note or "not measured")
     relative = c.kind == "relative"
@@ -136,6 +151,12 @@ def decide_metric(c: MetricComparison, rule: GateRule) -> MetricDecision:
         reason = f"{delta} {word} {limit} and the 95% CI {ci} excludes 0"
         if rule.warn_only:
             reason += " (warn-only metric: doesn't block)"
+            return MetricDecision(comparison=c, verdict="warn", reason=reason)
+        if stale_baseline(rule, hours_apart):
+            reason += (
+                f" (the runs finished {_apart(hours_apart)}, over the "
+                f"{rule.max_baseline_age_hours:g} h limit for this metric: doesn't block)"
+            )
             return MetricDecision(comparison=c, verdict="warn", reason=reason)
         return MetricDecision(comparison=c, verdict="block", reason=reason)
     reason = f"{delta} {word} {limit} but not significant (95% CI {ci} includes 0)"
@@ -187,6 +208,7 @@ def decide(
     preconditions: Sequence[HardRuleResult] = (),
 ) -> GateVerdict:
     rules = list(preconditions)
+    gates: dict[str, GateRule] = {str(k): v for k, v in cfg.gates.items()}
     metrics: list[MetricDecision] = []
     if cmp is not None:
         p = cfg.policy
@@ -243,7 +265,6 @@ def decide(
                     "no_verdict",
                 ),
             ]
-        gates: dict[str, GateRule] = {str(k): v for k, v in cfg.gates.items()}
         for m in cmp.metrics:
             rule = gates.get(m.metric)
             if rule is None:
@@ -251,7 +272,7 @@ def decide(
                     MetricDecision(comparison=m, verdict="skipped", reason="not a gated metric")
                 )
             else:
-                metrics.append(decide_metric(m, rule))
+                metrics.append(decide_metric(m, rule, hours_apart=cmp.hours_apart))
     rules.append(_security_rule(cfg, security))
 
     outcomes = {r.outcome for r in rules}
@@ -274,6 +295,22 @@ def decide(
     if warnings:
         repeats = min(cfg.repeats + 2, MAX_REPEATS)
         suggestions.append(f"re-run with --repeats {repeats} to resolve {warnings} warning(s)")
+    # A significant regression held back only by the baseline's age: re-scoring the baseline
+    # now (no cache) is what turns it into a verdict.
+    apart = cmp.hours_apart if cmp is not None else None
+    held = [
+        m.comparison.metric
+        for m in metrics
+        if m.verdict == "warn"
+        and _significant(m.comparison)
+        and not gates[m.comparison.metric].warn_only
+        and stale_baseline(gates[m.comparison.metric], apart)
+    ]
+    if held:
+        suggestions.append(
+            f"{', '.join(held)}: significant, but the runs finished {_apart(apart)}; "
+            "re-score the baseline now (`agentgate run --no-cache`) for a verdict that can block"
+        )
     return GateVerdict(
         verdict=verdict,
         metrics=metrics,

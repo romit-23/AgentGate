@@ -25,8 +25,12 @@ gates:
   groundedness:            { max_regression: 0.05, warn_only: true }
   tool_selection_accuracy: { max_regression: 0.05 }
   retrieval_recall_at_5:   { max_regression: 0.05 }
-  latency_p95:             { max_relative_increase: 0.25 }
-  cost_per_success:        { max_relative_increase: 0.20 }
+  # Latency and cost drift between days (provider speed, token use): they block only when both
+  # runs finished within 12 h of each other; against an older cached baseline they warn.
+  # 110 replayed A/A pairs: 0 false blocks ~1 h apart, 5 of 60 ~46 h apart (RESULTS.md §8).
+  # 12 h is a decision, not a measurement: nothing was measured between 1 h and 46 h.
+  latency_p95:             { max_relative_increase: 0.25, max_baseline_age_hours: 12 }
+  cost_per_success:        { max_relative_increase: 0.20, max_baseline_age_hours: 12 }
   security_pass_rate:      { block_on_any_critical_failure: true, max_regression: 0.0 }
 
 budget:

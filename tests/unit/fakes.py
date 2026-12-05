@@ -298,6 +298,9 @@ def case_row(
     )
 
 
+FINISHED_AT = "2026-12-01T00:00:00+00:00"
+
+
 def stored_run(run_id: str = "run-base", **overrides: Any) -> StoredRun:
     fields: dict[str, Any] = {
         "run_id": run_id,
@@ -313,6 +316,8 @@ def stored_run(run_id: str = "run-base", **overrides: Any) -> StoredRun:
         "status": "completed",
         "cost_usd": 0.3,
         "judge_cost_usd": 1.4,
+        # Completed runs always have one; fakes share it, so they count as measured together.
+        "finished_at": FINISHED_AT,
     }
     fields.update(overrides)
     return StoredRun.model_validate(fields)

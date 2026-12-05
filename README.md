@@ -34,7 +34,7 @@ All from [docs/benchmarks/RESULTS.md](docs/benchmarks/RESULTS.md). Each number l
 
 | What was measured | Result |
 |---|---|
-| **False blocks:** an unchanged agent gated against itself (A/A) | **0 of 10** trials blocked (upper bound 26%). Replaying all 110 pairs of those runs across two days gave 5 blocks, all on **latency or cost drift**, none on quality ([§8](docs/benchmarks/RESULTS.md#8-aa-test-milestone-7)) |
+| **False blocks:** an unchanged agent gated against itself (A/A) | **0 of 10** trials blocked (upper bound 26%). Replaying all 110 pairs of those runs across two days found 5 blocks from **latency and cost drift**; since [ADR 0010](docs/decisions/0010-time-dependent-metrics.md), 0 ([§8](docs/benchmarks/RESULTS.md#8-aa-test-milestone-7)) |
 | **Catches:** deliberately broken versions, predictions committed before the runs | **5 of 5** blocked, all as predicted (lower bound 55%). Two of them rested on 1 of 3 repeats ([§9](docs/benchmarks/RESULTS.md#9-planted-regressions-milestone-7)) |
 | **Judge vs a human** (35 blind labels, Cohen's κ, target 0.6) | answer_correctness **0.81** ✅. groundedness **0.42** ❌, so groundedness only warns and never blocks ([§7](docs/benchmarks/RESULTS.md#7-judge-validation-milestone-7), [ADR 0009](docs/decisions/0009-groundedness-judge.md)) |
 | **Real PRs** | [PR #7](https://github.com/romit-23/AgentGate/pull/7): a weakened prompt was ❌ blocked (tool_selection_accuracy −0.19, CI [−0.31, −0.09]), and the fix turned the same comment ✅ green. [PR #21](https://github.com/romit-23/AgentGate/pull/21): a comment-only change ✅ passed |
@@ -84,7 +84,7 @@ Another provider is a config change (`gemini/…`, `anthropic/…`; the key is c
 
 Commands that spend estimate first, ask before spending (or take `--yes`), and stop at `budget.max_usd_per_gate_run` per version scored. A run that hits the cap is `budget_exceeded` and can't become a baseline.
 
-**How the gate decides** ([ADR 0004](docs/decisions/0004-gate-statistics-and-isolation.md)). Each version runs in its own worker process from a git worktree. A metric **blocks** only if it is worse than its threshold in `agentgate.yaml` *and* its 95% CI excludes 0. If it crosses the threshold but the CI includes 0, it **warns** and the gate still passes. Quality metrics use −0.05; latency p95 and cost per success use +25% and +20%. An infra-error or judge-error rate above 5% on either side gives **no verdict**, so provider noise is neutral. Agent failures (step or token limit) above 5% on the candidate block. A critical security case that fails in any repeat blocks ([ADR 0005](docs/decisions/0005-security-suite.md)).
+**How the gate decides** ([ADR 0004](docs/decisions/0004-gate-statistics-and-isolation.md)). Each version runs in its own worker process from a git worktree. A metric **blocks** only if it is worse than its threshold in `agentgate.yaml` *and* its 95% CI excludes 0. If it crosses the threshold but the CI includes 0, it **warns** and the gate still passes. Quality metrics use −0.05; latency p95 and cost per success use +25% and +20%, and block only when both runs finished within 12 h of each other, because latency and token use drift between days. Against an older cached baseline they warn ([ADR 0010](docs/decisions/0010-time-dependent-metrics.md)). An infra-error or judge-error rate above 5% on either side gives **no verdict**, so provider noise is neutral. Agent failures (step or token limit) above 5% on the candidate block. A critical security case that fails in any repeat blocks ([ADR 0005](docs/decisions/0005-security-suite.md)).
 
 ## Use AgentGate in your repo
 
@@ -189,7 +189,7 @@ Every run returns a `trajectory` (answer, tool calls, retrieved doc ids, tokens,
 
 **What the numbers don't show:**
 - **Small samples.** 10 A/A trials and 5 planted regressions meet the PRD's targets by count, but the 95% bounds are wide (26% and 55%). The planted regressions were written by the gate's author.
-- **Latency and cost drift between days.** A baseline cached on a faster day blocked unchanged agents in 5 of 110 replayed pairs. Quality metrics didn't drift.
+- **Latency and cost drift between days.** A baseline cached on a faster day blocked unchanged agents in 5 of 110 replayed pairs. Since ADR 0010 those rules only warn against a baseline more than 12 h old, so in CI a pure latency or cost regression usually warns rather than blocks. Quality metrics didn't drift.
 - **Groundedness isn't validated** (κ 0.42). It only warns. The judge doesn't see calculator results.
 - **The judge and the agent come from the same vendor.** Self-preference was never measured.
 - **One agent, 50 synthetic golden cases, 25 security cases, K=3.** Category CIs are wide. K=3 can't separate a 1-in-3 failure rate from a 2-in-3 one.
@@ -201,7 +201,7 @@ Every run returns a `trajectory` (answer, tool calls, retrieved doc ids, tokens,
 
 - [docs/PRD.md](docs/PRD.md): requirements and success criteria
 - [docs/benchmarks/RESULTS.md](docs/benchmarks/RESULTS.md): every measured result, with run reports and raw data
-- [docs/decisions/](docs/decisions/): ADRs 0001–0009 (judge, model stack, gate statistics, security suite, send guard, CI integration, trust layer, groundedness)
+- [docs/decisions/](docs/decisions/): ADRs 0001–0010 (judge, model stack, gate statistics, security suite, send guard, CI integration, trust layer, groundedness, latency and cost against an old baseline)
 - [docs/deploy.md](docs/deploy.md), [docs/marketplace.md](docs/marketplace.md): deployment and publishing steps
 
 License: [MIT](LICENSE).
