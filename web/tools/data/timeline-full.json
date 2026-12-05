@@ -1,0 +1,74 @@
+{
+ "fps": 30,
+ "voiceDelay": 8,
+ "transition": 0,
+ "fadeOut": 12,
+ "total": 3880,
+ "scenes": [
+  {
+   "id": "intro",
+   "from": 0,
+   "len": 156
+  },
+  {
+   "id": "problem",
+   "from": 156,
+   "len": 336
+  },
+  {
+   "id": "idea",
+   "from": 492,
+   "len": 290
+  },
+  {
+   "id": "how",
+   "from": 782,
+   "len": 567
+  },
+  {
+   "id": "realpr",
+   "from": 1349,
+   "len": 240
+  },
+  {
+   "id": "comment",
+   "from": 1589,
+   "len": 270
+  },
+  {
+   "id": "planted",
+   "from": 1859,
+   "len": 272
+  },
+  {
+   "id": "dashboard",
+   "from": 2131,
+   "len": 300
+  },
+  {
+   "id": "tryit",
+   "from": 2431,
+   "len": 330
+  },
+  {
+   "id": "marketplace",
+   "from": 2761,
+   "len": 191
+  },
+  {
+   "id": "setup",
+   "from": 2952,
+   "len": 318
+  },
+  {
+   "id": "proof",
+   "from": 3270,
+   "len": 410
+  },
+  {
+   "id": "outro",
+   "from": 3680,
+   "len": 200
+  }
+ ]
+}

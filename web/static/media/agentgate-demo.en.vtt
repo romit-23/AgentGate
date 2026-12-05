@@ -1,0 +1,199 @@
+WEBVTT
+
+1
+00:00:00.367 --> 00:00:01.549
+This is AgentGate.
+
+2
+00:00:01.599 --> 00:00:04.434
+A safety check for AI
+agents, before they ship.
+
+3
+00:00:05.567 --> 00:00:06.749
+You changed a prompt.
+
+4
+00:00:06.799 --> 00:00:07.645
+Or a model.
+
+5
+00:00:07.695 --> 00:00:08.496
+Or a tool.
+
+6
+00:00:08.546 --> 00:00:10.920
+Did your agent get
+better, or quietly worse?
+
+7
+00:00:10.970 --> 00:00:13.223
+Trying a few questions
+by hand won't tell you,
+
+8
+00:00:13.273 --> 00:00:15.622
+because AI answers change from run to run.
+
+9
+00:00:16.767 --> 00:00:19.731
+AgentGate checks every pull
+request that changes your agent.
+
+10
+00:00:19.781 --> 00:00:23.110
+It tests the old version against
+the new one, and gives one verdict.
+
+11
+00:00:23.160 --> 00:00:25.300
+Pass, warn, or block.
+
+12
+00:00:26.433 --> 00:00:27.558
+Here's how it works.
+
+13
+00:00:27.608 --> 00:00:29.977
+Both versions answer
+the same test questions,
+
+14
+00:00:30.027 --> 00:00:32.771
+plus a set of attack
+prompts, several times each.
+
+15
+00:00:32.821 --> 00:00:35.855
+Every answer is scored, and
+compared question by question.
+
+16
+00:00:35.905 --> 00:00:39.923
+Statistics filter out random luck,
+so noise doesn't cause false alarms.
+
+17
+00:00:39.973 --> 00:00:44.202
+Then you get one clear verdict, on
+quality, safety, cost and speed.
+
+18
+00:00:45.333 --> 00:00:46.863
+Here's a real pull request.
+
+19
+00:00:46.913 --> 00:00:49.414
+We weakened the agent's
+instructions on purpose.
+
+20
+00:00:49.464 --> 00:00:50.404
+The check failed.
+
+21
+00:00:50.454 --> 00:00:52.015
+Then the fix turned it green.
+
+22
+00:00:53.333 --> 00:00:57.189
+The verdict is one comment on the
+pull request, updated on every push.
+
+23
+00:00:57.239 --> 00:01:01.202
+Each line shows before, after,
+the change, and how sure we are.
+
+24
+00:01:02.333 --> 00:01:05.518
+In another test, we let emails
+go out without human approval.
+
+25
+00:01:05.568 --> 00:01:06.843
+AgentGate blocked it.
+
+26
+00:01:06.893 --> 00:01:10.283
+Answers got worse, and five
+critical security tests failed.
+
+27
+00:01:11.400 --> 00:01:15.273
+A live dashboard shows every version
+of the agent, and every verdict.
+
+28
+00:01:15.323 --> 00:01:18.574
+So every result can be traced
+back to exactly what ran.
+
+29
+00:01:21.400 --> 00:01:22.779
+You can try it in one minute.
+
+30
+00:01:22.829 --> 00:01:24.850
+No API key, no setup.
+
+31
+00:01:24.900 --> 00:01:28.823
+One command replays real recorded
+runs, and shows you a blocked change.
+
+32
+00:01:32.400 --> 00:01:36.140
+To use it in your own repository,
+install it from the GitHub Marketplace.
+
+33
+00:01:36.190 --> 00:01:37.624
+Or get it from PyPI.
+
+34
+00:01:38.767 --> 00:01:40.319
+Setup takes three steps.
+
+35
+00:01:40.369 --> 00:01:42.061
+Add one small workflow file.
+
+36
+00:01:42.111 --> 00:01:44.497
+Add your own API key, as a secret.
+
+37
+00:01:44.547 --> 00:01:48.238
+Then open a pull request, and
+AgentGate comments with its verdict.
+
+38
+00:01:49.367 --> 00:01:50.908
+And we tested the gate itself.
+
+39
+00:01:50.958 --> 00:01:54.200
+Zero false alarms, in ten
+checks of an unchanged agent.
+
+40
+00:01:54.250 --> 00:01:56.428
+Five out of five broken versions, caught.
+
+41
+00:01:56.478 --> 00:02:00.096
+And about two dollars in API
+costs per check, on your own key.
+
+42
+00:02:00.146 --> 00:02:01.904
+AgentGate itself is free.
+
+43
+00:02:03.033 --> 00:02:03.915
+AgentGate.
+
+44
+00:02:03.965 --> 00:02:06.510
+Ship agent changes with proof, not hope.
