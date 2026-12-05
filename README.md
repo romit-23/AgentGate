@@ -5,7 +5,7 @@
 The system under test is a small LangGraph research assistant over a synthetic "Northwind Cloud" knowledge base. The gate is the product.
 
 > **Demo video:** _to be recorded._
-> **Status (2026-12-05):** v1 is built and measured (milestones 1–8 code on `main`). The public dashboard and the PyPI upload are prepared but not live yet. No new gate runs are being made: every number below was measured with OpenAI models, and the credits that paid for them have run out. See [Status and limits](#status-and-limits).
+> **Status (2026-12-05):** v1 is built and measured (milestones 1–8 code on `main`). The public dashboard and the PyPI upload are prepared but not live yet. No new gate runs are being made **in this repository**: every number below was measured with OpenAI models, and the credits that paid for them have run out. In your own repository the gate runs on [your own API key](#bring-your-own-key). See [Status and limits](#status-and-limits).
 
 ```
                   pull request changes agents/
@@ -145,7 +145,7 @@ In this repository the workflow uses the local copy (`uses: ./action`) after che
 
 | Name | Required | What for |
 |---|---|---|
-| `OPENAI_API_KEY` | yes | the agent, the judge and the embeddings (or `GEMINI_API_KEY` / `ANTHROPIC_API_KEY`, matching the models in your config) |
+| `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` or `GEMINI_API_KEY` | yes, one or more | your agent's model and the judge, on your account (see [Bring your own key](#bring-your-own-key)) |
 | `AGENTGATE_DATABASE_URL` | no | a persistent Postgres (e.g. Neon; the gate's tables need no extension, this repo's agent needs pgvector). Baselines are cached there, so a push costs ~$2 instead of ~$4 |
 | `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY` | no | traces of every gate run |
 
@@ -159,11 +159,28 @@ In this repository the workflow uses the local copy (`uses: ./action`) after che
 - Make **AgentGate** a required check under Settings → Branches to enforce the gate. A neutral check doesn't block merging.
 - Design: [ADR 0007](docs/decisions/0007-ci-integration.md).
 
+### Bring your own key
+
+AgentGate has no hosted scoring service and never asks for, stores or forwards an API key. The gate runs inside **your** CI job, and every model call goes from that job straight to your provider, on your account and your bill. Nobody else's key is involved, and nothing is sent to this project.
+
+- **Where the key goes:** a GitHub Actions secret in your repository, passed to the job as an environment variable. Never in `agentgate.yaml`, a dataset, a commit or a PR comment. The settings hold it as a secret value, so it isn't logged.
+- **Which keys work:** `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` and `GEMINI_API_KEY`. Calls go through LiteLLM, and the provider prefix of each model in your config (`openai/…`, `anthropic/…`, `gemini/…`) picks the key. Without any of the three, the action skips with a notice and costs nothing.
+- **What it pays for:** your agent's calls (your adapter decides which model and key it uses) and the judge's calls (`judge.model` in `agentgate.yaml`, which must be a different model from your agent's). Embeddings only if your agent uses them.
+- **Using a provider other than OpenAI:** set `judge.model` to one of its models, keep `temperature: 0`, and pass that provider's key in the workflow's `env:` instead of `OPENAI_API_KEY`:
+  ```yaml
+      env:
+        ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+  ```
+  Changing the judge changes the judge fingerprint, so earlier cached baselines no longer match and the next gate run re-scores the base.
+- **What it costs:** about *cases × repeats × (agent call + judge call)* per version scored, and twice that when the baseline isn't cached. This repository's setup (50 cases, K=3, `gpt-5.4-mini` agent, `gpt-5.2` judge at about $0.013 per case-run) costs about $2 per push with a cached baseline and about $4 without one. `budget.max_usd_per_gate_run` in `agentgate.yaml` is a hard cap per version: a run whose estimate exceeds it doesn't start, and a run that reaches it stops and can't become a baseline. Set a spending limit at your provider too.
+- **Who can spend it:** only PRs from branches in your repository. Forked PRs get no secrets and are skipped. The candidate's code runs with your key, so gate only code you'd run anyway.
+- **What our results do and don't cover:** the A/A, planted-regression and judge-agreement numbers above were measured with this repository's agent, dataset and `openai/gpt-5.2` judge. With your agent and another judge they're a starting point, not a guarantee. Before you trust blocks, run `agentgate aa-test` (identical versions, expected to pass) and `agentgate planted-test` (versions you broke on purpose, expected to block) on your own setup. Both run on your key.
+
 ## Dashboard and read API
 
 The app serves server-rendered pages (Jinja2 + HTMX) over the stored results: version history with trends (`/`), and run detail with case results (`/runs/{run_id}`). The JSON read API is `/api/versions`, `/api/runs/{run_id}` and `/api/decisions/{decision_id}`. `POST /api/runs` starts a scored run behind `AGENTGATE_ADMIN_KEY`.
 
-With `AGENTGATE_SERVE_AGENT=false` the app is dashboard-only: no agent, no LLM keys, no migrations, and a read-only database role. That's the public deployment, prepared for one Fly.io machine reading the CI database (about $4/month). It isn't deployed yet: [docs/deploy.md](docs/deploy.md).
+With `AGENTGATE_SERVE_AGENT=false` the app is dashboard-only: no agent, no LLM keys, no migrations, and a read-only database role. It has no field that accepts a visitor's key, and nothing a visitor does can start a paid model call. That's the public deployment, prepared for one Fly.io machine reading the CI database (about $4/month). It isn't deployed yet: [docs/deploy.md](docs/deploy.md).
 
 ## The reference agent
 
@@ -194,7 +211,7 @@ Every run returns a `trajectory` (answer, tool calls, retrieved doc ids, tokens,
 
 **Not done yet:** the Fly.io deployment, the PyPI upload, the Marketplace listing (it needs a separate public repository) and the demo video. All are owner steps.
 
-**No new runs.** The OpenAI credits that paid for the agent, the judge and the embeddings have run out. Until a key with credits is configured again, a PR that changes `agents/` can't be scored and should end without a verdict (neutral). Everything else works without an LLM: lint, type checks, unit and integration tests, `agentgate demo`, the dashboard, the read API, `compare` and `report`.
+**No new runs here.** The OpenAI credits that paid for this repository's agent, judge and embeddings have run out. Until a key with credits is configured again, a PR to *this* repository that changes `agents/` can't be scored and should end without a verdict (neutral). That doesn't affect other repositories: the gate there runs on [their own key](#bring-your-own-key). Everything else works without an LLM: lint, type checks, unit and integration tests, `agentgate demo`, the dashboard, the read API, `compare` and `report`.
 
 **What the numbers don't show:**
 - **Small samples.** 10 A/A trials and 5 planted regressions meet the PRD's targets by count, but the 95% bounds are wide (26% and 55%). The planted regressions were written by the gate's author.

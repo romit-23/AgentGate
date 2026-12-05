@@ -12,7 +12,7 @@ This repository only lists the action on the Marketplace. The implementation, do
 2. **An adapter:** a class implementing AgentGate's `AgentAdapter` protocol (`load_version`, `run` → trajectory), importable from your repository's root.
 3. **`agentgate.yaml`** at the root: the adapter's import path, the dataset, the judge model, repeats, per-metric thresholds and a per-run budget. See the reference config in the AgentGate repository.
 4. **A golden dataset** (JSONL, one case per line: `id`, `input`, `expected_answer`, `expected_tools`, …) and, optionally, a security suite.
-5. **Secrets:** an LLM key (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY` or `GEMINI_API_KEY`) and, optionally, `AGENTGATE_DATABASE_URL`, a persistent Postgres that caches baseline runs. Without it each push re-scores the base too, which roughly doubles the cost.
+5. **Secrets:** your own LLM key (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY` or `GEMINI_API_KEY`, see [Bring your own key](#bring-your-own-key)) and, optionally, `AGENTGATE_DATABASE_URL`, a persistent Postgres that caches baseline runs. Without it each push re-scores the base too, which roughly doubles the cost.
 
 ## Usage
 
@@ -65,6 +65,7 @@ The action checks out the PR's **base** itself and runs the gate from there, so 
 | `paths` | `agents/` | Pathspecs that make up the agent. A PR that doesn't touch them gets a green check at no cost. |
 | `repeats` | from the config | Override the repeats. |
 | `fail-on-warn` | `false` | Fail the check on WARN too. |
+| `no-cache` | `false` | Re-score the baseline in the same job (about twice the cost), so latency and cost rules can block against a fresh baseline. |
 | `install-command` | `uv sync --frozen` | Installs agentgate and your agent. |
 | `setup-command` | `uv run agentgate migrate` | Prepares the database: the gate's tables, plus your agent's own setup if it needs any (append with `&&`). Empty to skip. |
 | `python-version` | `3.12` | |
@@ -72,9 +73,19 @@ The action checks out the PR's **base** itself and runs the gate from there, so 
 
 Outputs: `skipped`, `agent-changed`, `gate-exit-code` (0 pass or warn, 1 block, 2 no verdict).
 
+## Bring your own key
+
+The action has no hosted service behind it. It runs in your job, and every model call goes from your runner straight to your provider, on your key and your bill. It never asks for, stores or forwards a key, and nothing is sent to the AgentGate project.
+
+- **Where the key goes:** a repository secret, passed to the job in `env:`. Never in `agentgate.yaml` or a commit.
+- **Which keys work:** `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`. The provider prefix of each model in your config (`openai/…`, `anthropic/…`, `gemini/…`) picks the key. With none of them set, the action skips with a notice and costs nothing.
+- **Another provider:** set `judge.model` in `agentgate.yaml` to that provider's model (it must differ from your agent's model) and put its key in `env:` instead of `OPENAI_API_KEY`, e.g. `ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}`.
+- **Who can spend it:** only PRs from branches in your repository; forked PRs get no secrets and are skipped. The candidate's code runs with your key.
+- **Trust your own setup first:** the published false-block and catch rates were measured with the AgentGate repository's agent and an `openai/gpt-5.2` judge. Run `agentgate aa-test` and `agentgate planted-test` on your own agent and judge before you rely on blocks.
+
 ## Cost
 
-You pay your model provider for the agent and judge calls on PRs that change the agent: roughly *(cases × repeats × 2 versions)* agent runs plus judge calls, less when the baseline is cached. The run stops before it starts if the estimate exceeds the budget in `agentgate.yaml`.
+You pay your model provider for the agent and judge calls on PRs that change the agent: about *cases × repeats × (agent call + judge call)* per version scored, twice that when the baseline isn't cached. For scale, the reference setup (50 cases, 3 repeats, a `gpt-5.4-mini` agent and a `gpt-5.2` judge) costs about $2 per push with a cached baseline and $4 without. The run stops before it starts if the estimate exceeds `budget.max_usd_per_gate_run` in `agentgate.yaml`, and stops when it reaches it. Set a spending limit at your provider too. PRs that don't touch the agent cost nothing.
 
 ## License
 
