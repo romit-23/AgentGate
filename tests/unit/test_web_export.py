@@ -65,6 +65,7 @@ def test_headers_file_carries_the_website_csp() -> None:
     assert f"  content-security-policy: {CSP}\n" in text
     assert "  x-frame-options: DENY\n" in text
     assert "/static/media/*\n  cache-control: public, max-age=86400" in text
+    assert "/static/media/hls/*.ts\n  content-type: video/mp2t" in text
 
 
 def test_export_needs_the_public_address(tmp_path: Path) -> None:

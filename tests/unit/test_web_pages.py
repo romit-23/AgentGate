@@ -142,3 +142,20 @@ def test_web_does_not_import_the_agent_stack() -> None:
     ).stdout
     loaded = set(out.strip().strip("[]").replace("'", "").split(", "))
     assert not loaded & {"agents", "agentgate", "langgraph", "litellm", "deepeval", "psycopg"}
+
+
+def test_hls_version_is_complete_and_listed_first(client: TestClient) -> None:
+    """Safari plays the HLS copy: Cloudflare Pages has no range requests for the mp4."""
+    html = client.get("/").text
+    assert html.index("/static/media/hls/agentgate-demo.m3u8") < html.index("agentgate-demo.mp4")
+    playlist = client.get("/static/media/hls/agentgate-demo.m3u8")
+    assert playlist.status_code == 200 and playlist.text.startswith("#EXTM3U")
+    assert "#EXT-X-ENDLIST" in playlist.text
+    segments = [x for x in playlist.text.splitlines() if x and not x.startswith("#")]
+    assert len(segments) >= 10
+    hls = ROOT / "web/static/media/hls"
+    assert {p.name for p in hls.iterdir()} == {"agentgate-demo.m3u8", *segments}
+    durations = [
+        float(x[8:].rstrip(",")) for x in playlist.text.splitlines() if x.startswith("#EXTINF:")
+    ]
+    assert 125 < sum(durations) < 131  # the 2:09 video

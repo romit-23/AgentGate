@@ -77,6 +77,8 @@
   <h2 id="video-title" class="sr-only">The 2-minute demo</h2>
   <div class="video-frame" data-video>
     <video controls preload="metadata" playsinline poster="/static/img/poster.webp" width="1920" height="1080">
+      {# HLS first: Safari needs byte-range requests for an mp4, and Cloudflare Pages doesn't serve them. #}
+      <source src="/static/media/hls/agentgate-demo.m3u8" type="application/vnd.apple.mpegurl">
       <source src="/static/media/agentgate-demo.mp4" type="video/mp4">
       <track kind="captions" src="/static/media/agentgate-demo.en.vtt" srclang="en" label="English" default>
       <p>Your browser can't play this video. <a href="/static/media/agentgate-demo.mp4">Download it</a> (8 MB).</p>

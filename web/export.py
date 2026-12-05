@@ -51,6 +51,9 @@ def headers_file() -> str:
     lines.append(f"  content-security-policy: {CSP}")
     for pattern in _CACHED:
         lines += ["", pattern, "  cache-control: public, max-age=86400"]
+    # Pages guesses these types from the extension; `.ts` could read as TypeScript.
+    lines += ["", "/static/media/hls/*.m3u8", "  content-type: application/vnd.apple.mpegurl"]
+    lines += ["", "/static/media/hls/*.ts", "  content-type: video/mp2t"]
     return "\n".join(lines) + "\n"
 
 

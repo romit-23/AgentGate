@@ -1,5 +1,5 @@
 # Local tools talk to the compose DB on host port 5433 (see docker-compose.yml).
-.PHONY: install test test-integration test-live lint fmt up down migrate ingest eval eval-security validate-datasets gate judge-label judge-validate load coverage site web web-site web-captions
+.PHONY: install test test-integration test-live lint fmt up down migrate ingest eval eval-security validate-datasets gate judge-label judge-validate load coverage site web web-site web-captions web-hls
 
 install:
 	uv sync
@@ -70,6 +70,13 @@ web:
 # DEMO=site (a dashboard snapshot made with `make site BASE_PATH=/demo`) it serves it at /demo/.
 web-site:
 	uv run python -m web.export --out web-site $(if $(DEMO),--demo $(DEMO))
+
+# The demo video as HLS segments (no re-encode), for Safari: Cloudflare Pages has no range requests.
+web-hls:
+	rm -rf web/static/media/hls && mkdir -p web/static/media/hls
+	ffmpeg -v error -i web/static/media/agentgate-demo.mp4 -c copy -f hls -hls_time 8 \
+		-hls_playlist_type vod -hls_segment_filename 'web/static/media/hls/seg-%03d.ts' \
+		web/static/media/hls/agentgate-demo.m3u8
 
 # Rewrite the demo video's captions from its voiceover timings.
 web-captions:
