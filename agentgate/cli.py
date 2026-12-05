@@ -1112,20 +1112,23 @@ def _upload(
     """Best effort: without the stored runs, the report goes up alone."""
     try:
         runs = asyncio.run(load_upload_runs(report))
-    except (psycopg.Error, OSError, ValueError, KeyError) as exc:
+    except Exception as exc:  # noqa: BLE001 (the upload is best effort; the verdict isn't)
         typer.echo(f"dashboard: uploading without per-case data ({type(exc).__name__})", err=True)
         runs = []
-    with upload_client_factory() as client:
-        return upload_decision(
-            url,
-            report,
-            runs,
-            pr_number=pr,
-            head_sha=head_sha,
-            base_sha=base_sha,
-            run_url=run_url,
-            client=client,
-        )
+    try:
+        with upload_client_factory() as client:
+            return upload_decision(
+                url,
+                report,
+                runs,
+                pr_number=pr,
+                head_sha=head_sha,
+                base_sha=base_sha or None,  # the action passes "" outside pull_request events
+                run_url=run_url,
+                client=client,
+            )
+    except Exception as exc:  # noqa: BLE001
+        return Uploaded(False, f"the upload failed ({type(exc).__name__})")
 
 
 # --- worker -----------------------------------------------------------------------------------

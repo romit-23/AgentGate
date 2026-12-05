@@ -50,11 +50,11 @@ def test_dashboard_upload_is_off_by_default_and_reaches_ci_publish() -> None:
     )
     assert publish["env"]["DASHBOARD_URL"] == "${{ inputs.dashboard-url }}"
     assert publish["env"]["BASE_SHA"] == "${{ github.event.pull_request.base.sha }}"
-    line = (
-        'if [ -n "$DASHBOARD_URL" ]; then '
-        'args+=(--upload-url "$DASHBOARD_URL" --base-sha "$BASE_SHA"); fi'
+    assert (
+        'if [ -n "$DASHBOARD_URL" ]; then args+=(--upload-url "$DASHBOARD_URL"); fi'
+        in (publish["run"])
     )
-    assert line in publish["run"]
+    assert '[ -n "$BASE_SHA" ]; then args+=(--base-sha "$BASE_SHA"); fi' in publish["run"]
 
 
 def test_no_expressions_inside_run_scripts() -> None:

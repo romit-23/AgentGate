@@ -188,5 +188,6 @@ runs:
               --pr "$PR_NUMBER" --head-sha "$HEAD_SHA" --paths "$PATHS")
         if [ "$FAIL_ON_WARN" = "true" ]; then args+=(--fail-on-warn); fi
         if [ "$CHANGED" = "false" ]; then args+=(--no-changes); fi
-        if [ -n "$DASHBOARD_URL" ]; then args+=(--upload-url "$DASHBOARD_URL" --base-sha "$BASE_SHA"); fi
+        if [ -n "$DASHBOARD_URL" ]; then args+=(--upload-url "$DASHBOARD_URL"); fi
+        if [ -n "$DASHBOARD_URL" ] && [ -n "$BASE_SHA" ]; then args+=(--base-sha "$BASE_SHA"); fi
         uv run agentgate ci-publish "${args[@]}"

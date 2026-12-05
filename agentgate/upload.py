@@ -16,6 +16,7 @@ one line in the PR comment, and nothing here raises.
 from __future__ import annotations
 
 import os
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -41,11 +42,24 @@ class Uploaded:
     message: str
 
 
+LOCAL_HOSTS = ("localhost", "127.0.0.1")
+# What a dashboard's error may show in a PR comment: plain words, no markdown or links.
+_SAFE_ERROR = re.compile(r"[A-Za-z0-9 ,.;:'()/-]{1,160}")
+
+
 def origin(url: str) -> str:
-    """`https://host[:port]`: the tokens' audience and the base of the ingest URL."""
+    """`https://host[:port]` (http only on localhost): the tokens' audience and the base of the
+    ingest URL. The URL is never echoed back: the message goes into a public PR comment."""
     parts = urlsplit(url.strip())
-    if parts.scheme not in ("https", "http") or not parts.netloc:
-        raise UploadError(f"not an http(s) URL: {url!r}")
+    try:
+        parts.port  # noqa: B018 (raises ValueError for a malformed port)
+    except ValueError:
+        raise UploadError("dashboard-url has an invalid port") from None
+    local = parts.scheme == "http" and parts.hostname in LOCAL_HOSTS
+    if not (parts.scheme == "https" or local) or not parts.hostname:
+        raise UploadError("dashboard-url must be an https:// address")
+    if parts.username or parts.password:
+        raise UploadError("dashboard-url must not contain a user name or password")
     return f"{parts.scheme}://{parts.netloc}"
 
 
@@ -112,7 +126,8 @@ def send(url: str, payload: dict[str, Any], token: str, client: httpx.Client) ->
     if r.status_code in (200, 201):
         return str(body.get("status", "stored"))
     error = body.get("error")
-    detail = f": {error}" if isinstance(error, str) and len(error) <= 200 else ""
+    safe = isinstance(error, str) and _SAFE_ERROR.fullmatch(error) is not None
+    detail = f": {error}" if safe else ""
     raise UploadError(f"the dashboard refused the upload ({r.status_code}{detail})")
 
 
@@ -143,6 +158,8 @@ def upload_decision(
         status = send(url, payload, token, client)
     except UploadError as e:
         return Uploaded(False, str(e))
+    except Exception as e:  # noqa: BLE001 (the verdict must not depend on the upload)
+        return Uploaded(False, f"the upload failed ({type(e).__name__})")
     return Uploaded(True, f"uploaded to {audience} ({status})")
 
 

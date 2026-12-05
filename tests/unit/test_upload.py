@@ -219,3 +219,82 @@ def test_without_the_database_the_report_goes_up_alone(publish: dict[str, Any]) 
 def test_no_upload_url_means_no_upload(publish: dict[str, Any]) -> None:
     _run(publish)
     assert publish["fake"].requests == [] and publish["loaded"] == 0
+
+
+@pytest.mark.parametrize(
+    ("url", "expected"),
+    [
+        ("https://host:99999999", "invalid port"),
+        ("http://dashboard.example", "must be an https:// address"),
+        ("https://user:hunter2@dashboard.example", "must not contain a user name"),
+        ("javascript:alert(1)", "must be an https:// address"),
+    ],
+)
+def test_bad_dashboard_urls_are_refused_without_echoing_them(url: str, expected: str) -> None:
+    report, runs = _decision()
+    up = upload_decision(
+        url,
+        report,
+        runs,
+        pr_number=7,
+        head_sha=SHA,
+        base_sha=None,
+        run_url=None,
+        client=Fake().client(),
+        env=ENV,
+    )
+    assert not up.ok and expected in up.message
+    assert "hunter2" not in up.message and "alert" not in up.message
+
+
+def test_anything_unexpected_is_still_only_a_message() -> None:
+    def boom(req: httpx.Request) -> httpx.Response:
+        raise httpx.InvalidURL("not an HTTPError subclass")
+
+    report, runs = _decision()
+    up = upload_decision(
+        URL,
+        report,
+        runs,
+        pr_number=7,
+        head_sha=SHA,
+        base_sha=None,
+        run_url=None,
+        client=httpx.Client(transport=httpx.MockTransport(boom)),
+        env=ENV,
+    )
+    assert not up.ok and up.message == "the upload failed (InvalidURL)"
+
+
+def test_a_dashboards_error_text_reaches_the_comment_only_when_plain() -> None:
+    report, runs = _decision()
+    for error, shown in [
+        ("the AgentGate GitHub App isn't installed on this repository", True),
+        ("[click me](https://evil.example) ![x](https://evil.example/p.png)", False),
+    ]:
+        fake = Fake(httpx.Response(403, json={"error": error}))
+        up = upload_decision(
+            URL,
+            report,
+            runs,
+            pr_number=7,
+            head_sha=SHA,
+            base_sha=None,
+            run_url=None,
+            client=fake.client(),
+            env=ENV,
+        )
+        assert (error in up.message) is shown and "(403" in up.message
+
+
+def test_any_failure_loading_runs_still_uploads_the_report(
+    publish: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def broken(r: GateReport) -> list[RunData]:
+        raise RuntimeError("anything at all")
+
+    monkeypatch.setattr(cli, "load_upload_runs", broken)
+    res = _run(publish, "--upload-url", URL, "--base-sha", "")
+    assert res.exit_code == 1
+    body = json.loads(publish["fake"].requests[-1].content)
+    assert body["runs"] == [] and body["pull_request"]["base_sha"] is None
