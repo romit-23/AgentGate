@@ -31,6 +31,7 @@ os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")
 
 import asyncio  # noqa: E402
 import importlib  # noqa: E402
+import json  # noqa: E402
 import logging  # noqa: E402
 import sys  # noqa: E402
 import uuid  # noqa: E402
@@ -910,6 +911,66 @@ def report(
     when = found.created_at.isoformat(timespec="seconds")
     typer.echo(f"decision {found.decision_id} ({when})", err=True)
     typer.echo(render_markdown(found.report) if fmt == "md" else render_json(found.report))
+
+
+@app.command("demo")
+def demo(
+    names: list[str] | None = typer.Argument(None, help="Scenarios to show (default: all)."),  # noqa: B008
+    list_only: bool = typer.Option(False, "--list", help="List the scenarios and stop."),
+    fmt: str = typer.Option("md", "--format", help="md (the PR comment) or json."),
+) -> None:
+    """Show the gate's verdicts on real recorded runs: no API key, no database, $0.
+
+    Exit codes: 0 every verdict as expected, 1 one differs, 2 unknown scenario or bad option."""
+    from agentgate import demo as demo_mod
+
+    if fmt not in ("md", "json"):
+        typer.echo(f"--format must be md or json, not {fmt!r}", err=True)
+        raise typer.Exit(2)
+    try:
+        chosen = demo_mod.find(names or [])
+    except ConfigError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(2) from None
+    if list_only:
+        for s in chosen:
+            typer.echo(f"{s.name:18} expected {s.expected:5}  {s.title}")
+        raise typer.Exit(0)
+    try:
+        results = asyncio.run(demo_mod.run_scenarios(chosen))
+    except ConfigError as exc:
+        typer.echo(f"demo bundle error: {exc}", err=True)
+        raise typer.Exit(2) from None
+    if fmt == "json":
+        typer.echo(
+            json.dumps(
+                [
+                    {
+                        "scenario": s.name,
+                        "expected": s.expected,
+                        "report": r.model_dump(mode="json"),
+                    }
+                    for s, r in results
+                ],
+                indent=2,
+                ensure_ascii=False,
+            )
+        )
+    else:
+        typer.echo(
+            "Recorded runs (agent openai/gpt-5.4-mini, judge openai/gpt-5.2, 2026-12-01..03), "
+            "replayed by this gate with no model calls.\n"
+        )
+        for i, (s, r) in enumerate(results, 1):
+            got = r.verdict.verdict
+            mark = "as expected" if got == s.expected else f"DIFFERS from the expected {s.expected}"
+            typer.echo(f"## {i}. {s.name}: {s.title}\n")
+            typer.echo(f"Change: {s.change}. Verdict: {got} ({mark}). Source: {s.source}\n")
+            typer.echo(render_markdown(r) + "\n")
+    differs = [s.name for s, r in results if r.verdict.verdict != s.expected]
+    if differs:
+        typer.echo(f"verdicts differ from the expected ones: {', '.join(differs)}", err=True)
+    raise typer.Exit(1 if differs else 0)
 
 
 migrator: Callable[[str], Coroutine[Any, Any, list[str]]] = apply_gate_migrations

@@ -28,6 +28,14 @@ The system under test is a small LangGraph research assistant over a synthetic "
      every decision stored in Postgres: version_id, dataset hash, judge fingerprint, git SHA
 ```
 
+## Try it in one minute (no API key, no database)
+
+```bash
+uvx --from git+https://github.com/romit-23/AgentGate agentgate demo      # or, in a clone: uv run agentgate demo
+```
+
+`agentgate demo` replays five comparisons of real recorded runs through the gate's code and prints the PR comment for each: an unchanged agent (✅ pass), the same agent against a baseline from another day (⚠️ warn, [ADR 0010](docs/decisions/0010-time-dependent-metrics.md)), and three planted regressions (❌ block: one-chunk retrieval, a cheaper model, emails without approval). The runs ship inside the package (scores, latency and cost per case-run, no answers), so nothing is scored and no model is called. `--list` names the scenarios, `--format json` gives the full reports. CI checks that the installed wheel reproduces all five verdicts with an empty environment.
+
 ## Results
 
 All from [docs/benchmarks/RESULTS.md](docs/benchmarks/RESULTS.md). Each number links to a run report with its run ids. Small samples are shown with their 95% bounds, because "0 of 10" is not "0%".
@@ -74,6 +82,7 @@ Another provider is a config change (`gemini/…`, `anthropic/…`; the key is c
 |---|---|---|
 | `agentgate run --version HEAD` | score one version on the golden set (`--suite security` for the security suite) | ~$1.71 per 50 × 3 |
 | `agentgate run --baseline main --candidate my-branch` | the gate: score both (baseline cached when stored), compare, print the report, exit 0 pass / 1 block / 2 no verdict | ~$2 cached |
+| `agentgate demo` | the gate's verdicts on five bundled real comparisons, no key and no database | $0 |
 | `agentgate compare --baseline-run <uuid> --candidate-run <uuid>` | replay the gate on two stored runs | $0 |
 | `agentgate report --run <uuid>` | print a stored decision as the PR comment (`--format json`) | $0 |
 | `agentgate aa-test --version main --trials N` | false-block rate: gate a version against itself N times | ~$2 per trial |
@@ -185,7 +194,7 @@ Every run returns a `trajectory` (answer, tool calls, retrieved doc ids, tokens,
 
 **Not done yet:** the Fly.io deployment, the PyPI upload, the Marketplace listing (it needs a separate public repository) and the demo video. All are owner steps.
 
-**No new runs.** The OpenAI credits that paid for the agent, the judge and the embeddings have run out. Until a key with credits is configured again, a PR that changes `agents/` can't be scored and should end without a verdict (neutral). Everything else works without an LLM: lint, type checks, unit and integration tests, the dashboard, the read API, `compare` and `report`.
+**No new runs.** The OpenAI credits that paid for the agent, the judge and the embeddings have run out. Until a key with credits is configured again, a PR that changes `agents/` can't be scored and should end without a verdict (neutral). Everything else works without an LLM: lint, type checks, unit and integration tests, `agentgate demo`, the dashboard, the read API, `compare` and `report`.
 
 **What the numbers don't show:**
 - **Small samples.** 10 A/A trials and 5 planted regressions meet the PRD's targets by count, but the 95% bounds are wide (26% and 55%). The planted regressions were written by the gate's author.
