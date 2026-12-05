@@ -66,6 +66,8 @@ def test_listing_files_are_complete() -> None:
     wrapper = _load(WRAPPER)
     assert wrapper["runs"]["using"] == "composite"
     assert {"name", "description", "author", "branding"} <= set(wrapper)
+    # The Marketplace refuses to publish a listing whose description is 125 characters or more.
+    assert len(wrapper["description"]) < 125, len(wrapper["description"])
     readme = (folder / "README.md").read_text(encoding="utf-8")
     assert "romit-23/agentgate-action@v" in readme
 

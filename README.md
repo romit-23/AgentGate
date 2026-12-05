@@ -5,6 +5,7 @@
 The system under test is a small LangGraph research assistant over a synthetic "Northwind Cloud" knowledge base. The gate is the product.
 
 > **Dashboard:** [agentgate-dashboard.pages.dev](https://agentgate-dashboard.pages.dev): every scored version, its verdict, and each run's metrics with confidence intervals (a snapshot exported 2026-12-05).
+> **Install:** the [AgentGate release gate](https://github.com/marketplace/actions/agentgate-release-gate) action on the GitHub Marketplace, and [`agentgate-ci`](https://pypi.org/project/agentgate-ci/) on PyPI.
 > **Demo video:** _to be recorded._
 > **Status (2026-12-05):** v1 is built and measured (milestones 1–8 code on `main`). The dashboard is live as a static snapshot (link above), and the gate is on PyPI as `agentgate-ci` 0.1.0 ([agentgate-ci on PyPI](https://pypi.org/project/agentgate-ci/)). No new gate runs are being made **in this repository**: every number below was measured with OpenAI models, and the credits that paid for them have run out. In your own repository the gate runs on [your own API key](#bring-your-own-key). See [Status and limits](#status-and-limits).
 
@@ -134,7 +135,7 @@ jobs:
       LANGFUSE_PUBLIC_KEY: ${{ secrets.LANGFUSE_PUBLIC_KEY }}
       LANGFUSE_SECRET_KEY: ${{ secrets.LANGFUSE_SECRET_KEY }}
     steps:
-      - uses: romit-23/AgentGate/action@main
+      - uses: romit-23/agentgate-action@v0   # the Marketplace listing; same as romit-23/AgentGate/action@v0.1.0
         with:
           paths: agents/           # your agent's code and prompts (space-separated pathspecs)
           config: agentgate.yaml   # optional; also: repeats, fail-on-warn, no-cache, install-command, setup-command
@@ -155,7 +156,7 @@ In this repository the workflow uses the local copy (`uses: ./action`) after che
 - **Forked PRs are skipped** (job summary + notice, no comment): GitHub gives them no secrets and a read-only token. `pull_request_target` would run untrusted code with your secrets.
 - **The candidate's code runs in CI with your LLM key.** Only PRs from branches in your repository are gated.
 - **Don't add a `paths:` filter to the workflow.** Once a fix commit reverts the agent change, that filter stops the workflow, and the PR's new head never gets a check. The action's `paths` input does the filtering instead.
-- **Installing outside this repository:** make your project a uv project and add the gate as a dev dependency. The package is `agentgate-ci` on PyPI ([agentgate-ci on PyPI](https://pypi.org/project/agentgate-ci/)): `uv add --dev agentgate-ci` (or `pip install agentgate-ci`). The import name and the command stay `agentgate`. `setup-command` defaults to `uv run agentgate migrate`, which creates the gate's tables; append your agent's own setup with `&&`. The Marketplace listing is prepared in [docs/marketplace.md](docs/marketplace.md).
+- **Installing outside this repository:** make your project a uv project and add the gate as a dev dependency. The package is `agentgate-ci` on PyPI ([agentgate-ci on PyPI](https://pypi.org/project/agentgate-ci/)): `uv add --dev agentgate-ci` (or `pip install agentgate-ci`). The import name and the command stay `agentgate`. `setup-command` defaults to `uv run agentgate migrate`, which creates the gate's tables; append your agent's own setup with `&&`. The action is listed on the GitHub Marketplace as [AgentGate release gate](https://github.com/marketplace/actions/agentgate-release-gate) (`romit-23/agentgate-action`, a thin wrapper that forwards every input to `action/` here: [docs/marketplace.md](docs/marketplace.md)).
 - **Dependencies come from the base.** A PR that adds a package to the agent gets no verdict until the dependency is on the base branch.
 - Make **AgentGate** a required check under Settings → Branches to enforce the gate. A neutral check doesn't block merging.
 - Design: [ADR 0007](docs/decisions/0007-ci-integration.md).
@@ -210,9 +211,9 @@ Every run returns a `trajectory` (answer, tool calls, retrieved doc ids, tokens,
 
 ## Status and limits
 
-**Deployed:** the dashboard, as a static snapshot on Cloudflare Pages ([agentgate-dashboard.pages.dev](https://agentgate-dashboard.pages.dev)), and the package `agentgate-ci` 0.1.0 on PyPI ([agentgate-ci on PyPI](https://pypi.org/project/agentgate-ci/)), released 2026-12-05 by `release.yml` through TestPyPI with trusted publishing.
+**Deployed:** the dashboard, as a static snapshot on Cloudflare Pages ([agentgate-dashboard.pages.dev](https://agentgate-dashboard.pages.dev)), the action on the GitHub Marketplace ([AgentGate release gate](https://github.com/marketplace/actions/agentgate-release-gate), v0.1.0), and the package `agentgate-ci` 0.1.0 on PyPI ([agentgate-ci on PyPI](https://pypi.org/project/agentgate-ci/)), released 2026-12-05 by `release.yml` through TestPyPI with trusted publishing.
 
-**Not done yet:** the Fly.io deployment (the live, self-updating dashboard), the Marketplace listing (it needs a separate public repository) and the demo video. All are owner steps.
+**Not done yet:** the demo video, and optionally the Fly.io deployment (a live, self-updating dashboard). Both are owner steps.
 
 **No new runs here.** The OpenAI credits that paid for this repository's agent, judge and embeddings have run out. Until a key with credits is configured again, a PR to *this* repository that changes `agents/` can't be scored and should end without a verdict (neutral). That doesn't affect other repositories: the gate there runs on [their own key](#bring-your-own-key). Everything else works without an LLM: lint, type checks, unit and integration tests, `agentgate demo`, the dashboard, the read API, `compare` and `report`.
 

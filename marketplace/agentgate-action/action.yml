@@ -4,10 +4,10 @@
 # in romit-23/AgentGate/action, at the tag below. Keep the inputs, defaults and outputs identical
 # to that action.yml (tests/unit/test_marketplace_action.py in AgentGate checks it).
 name: AgentGate release gate
+# The Marketplace rejects a description of 125 characters or more.
 description: >-
-  Release gate for LLM agents: scores the PR's agent against its base on a golden dataset and a
-  security suite, posts ONE updating PR comment and an AgentGate check (block / warn / pass /
-  neutral).
+  Release gate for LLM agents: blocks a pull request when quality, safety, cost or latency regress
+  significantly.
 author: romit-23
 branding:
   icon: shield
