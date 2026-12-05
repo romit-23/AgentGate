@@ -113,12 +113,14 @@ Checked 2026-12-06, locally: Lighthouse Accessibility, Best Practices and SEO 10
 
 GitHub sign-in, sessions, `/app` and `/app/settings` (`web/accounts.py`). They stay off, and the sign-in pages say "coming soon", until `WEB_APP_URL`, `WEB_DATABASE_URL`, `GITHUB_APP_CLIENT_ID` and `GITHUB_APP_CLIENT_SECRET` are all set. Hosting the app on Vercel is phase 5.
 
-**1. The GitHub App (owner, once).** GitHub → Settings → Developer settings → GitHub Apps → New GitHub App:
-- Name `AgentGate` (or any free name), homepage the site's address.
+**1. The GitHub App (owner, once).** Created 2026-12-06: **AgentGate CI** (https://github.com/apps/agentgate-ci, owned by @romit-23; "AgentGate" is reserved for the @agentgate account). To make another: GitHub → Settings → Developer settings → GitHub Apps → New GitHub App:
+- A free name; the homepage is the site's address.
 - Callback URL `http://localhost:8001/auth/github/callback`. Add the Vercel one later; a GitHub App takes several.
 - Leave "Expire user authorization tokens" on; leave "Request user authorization (OAuth) during installation" off.
 - Webhook: untick "Active" for now (phase 3 turns it on).
 - Permissions: only the mandatory **Metadata: read**.
+- Installable on any account.
+- GitHub asks for a private key before the App can be installed. Phase 3 needs it for installation events; generate it then and keep the `.pem` out of the repo and chat.
 - Then "Generate a new client secret" and put it, with the Client ID and the App's URL name, in `.env`: `GITHUB_APP_CLIENT_ID`, `GITHUB_APP_CLIENT_SECRET`, `GITHUB_APP_SLUG`. Never in the repo or chat.
 
 **2. The database.** The website has its own (Neon free in production). Locally, on the compose Postgres:
