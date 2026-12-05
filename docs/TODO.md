@@ -66,7 +66,7 @@ Resolved in M4: git refs are scored through worktrees (`--baseline/--candidate`)
 ## From Milestone 6 (CI, ADR 0007)
 
 - **Marketplace:** PRD 7.8 wants `romit-23/agentgate-action` on the GitHub Marketplace. That needs a separate public repo with `action.yml` at its root (it can call this repo's CLI). M6 ships `action/` inside this repo, usable as `romit-23/AgentGate/action@<ref>`.
-- **Publish `agentgate-ci` to PyPI,** so external repos don't install from git.
+- ~~**Publish `agentgate-ci` to PyPI,** so external repos don't install from git.~~ Done 2026-12-05: 0.1.0 via `release.yml` (TestPyPI, then PyPI, trusted publishing, environments `testpypi` and `pypi` with a required reviewer and a `v*` tag rule). The README's relative links don't resolve on the PyPI project page; a later release could ship a PyPI description with absolute links.
 - **A candidate's new dependencies aren't installed** (the worker runs in the base's environment): such a PR gets no verdict. Fix: install the candidate's lockfile into a second venv for its worker.
 - **Fork PRs can't be gated.** A maintainer-triggered `workflow_dispatch` that gates a fork's SHA from a trusted checkout would cover them without `pull_request_target`.
 - **`kb/` edits in a PR are not gated** (both sides share the KB ingested from the base): see "Candidates that change the KB" above.
