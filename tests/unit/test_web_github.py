@@ -237,3 +237,11 @@ async def test_accessible_repos_network_errors_raise() -> None:
 
     with pytest.raises(GitHubError):
         await _github(httpx.MockTransport(handle)).accessible_repos("ghu_x")
+
+
+async def test_accessible_repos_stops_at_its_time_budget(monkeypatch: pytest.MonkeyPatch) -> None:
+    transport = _listing([{"id": 7}, {"id": 8}], {7: [{"id": 1}], 8: [{"id": 2}]})
+    clock = iter([0.0, 0.0, 99.0, 99.0])  # the deadline, the first installation, then late
+    monkeypatch.setattr(web.github, "_clock", lambda: next(clock))
+    grants = await _github(transport).accessible_repos("ghu_x")
+    assert grants == [Grant(1, 7)]  # what was read in time, and nothing invented

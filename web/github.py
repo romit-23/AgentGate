@@ -15,6 +15,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import logging
+import time
 from dataclasses import dataclass
 from typing import Any, Protocol
 from urllib.parse import urlencode
@@ -79,6 +80,11 @@ class Grant:
 MAX_INSTALLATIONS = 100
 MAX_GRANTS = 1000
 PAGE = 100
+# And a time budget, so a user in many organisations can't push sign-in past the host's function
+# limit (Vercel Hobby: 10 s by default). Past it, the list keeps what was read: fewer
+# repositories, never more. Signing in again tries again.
+LIST_BUDGET_S = 5.0
+_clock = time.monotonic  # replaced in tests
 
 
 class GitHubOAuth(Protocol):
@@ -159,6 +165,7 @@ class HttpGitHub:
 
     async def accessible_repos(self, token: str) -> list[Grant]:
         grants: dict[int, Grant] = {}
+        deadline = _clock() + LIST_BUDGET_S
         async with self._http() as http:
             body = await self._get_json(
                 http, f"{API}/user/installations?per_page={MAX_INSTALLATIONS}", token
@@ -169,6 +176,9 @@ class HttpGitHub:
             for installation_id in installations[:MAX_INSTALLATIONS]:
                 page = 1
                 while len(grants) < MAX_GRANTS:
+                    if _clock() > deadline:
+                        log.warning("repository list cut short after %.0f s", LIST_BUDGET_S)
+                        return list(grants.values())[:MAX_GRANTS]
                     body = await self._get_json(
                         http,
                         f"{API}/user/installations/{installation_id}/repositories"
