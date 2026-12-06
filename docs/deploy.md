@@ -167,11 +167,21 @@ To check with real GitHub once deployed: an organization member whose access com
 
 ## Deploying the app to Vercel (phase 5)
 
+**Live (2026-12-06):** https://agentgate-ci.vercel.app (Vercel team `agentgate1`, project `agentgate-ci`, deployed with `make web-vercel` from `feat/website-phase5`). The database is the Neon project `agentgate-website` (Postgres 16, AWS us-east-1, database `agentgate_web`); its pooled URL is `WEB_PROD_DATABASE_URL` in `.env`. The App's callback, webhook (Active; GitHub's ping answered 200) and Setup URL point there. The App is installed on `romit-23/AgentGate`. Checked live:
+- sign-in, `/app`, the repository page and `/app/setup`;
+- the installation webhook reached `repos`;
+- the sign-in counter is keyed on the real client address.
+
+Still to do:
+- re-export the Pages site (step 5; it makes sign-in public, so approve the privacy and terms drafts first);
+- the 0.2.0 release;
+- the org base-permission check.
+
 The dynamic part of the website (sign-in, `/app`, webhooks, uploads) runs as one FastAPI function on **Vercel Hobby** ($0, no card, non-commercial use), with its own **Neon free** database. The static site stays on Cloudflare Pages. Every step below is the owner's; secrets go in `.env` and the Vercel project's environment only, never the repo or chat.
 
 **1. The database (Neon, once).** Create a free Neon project (no card) and copy its **pooled** connection string (the host has `-pooler`; the app turns prepared statements off for it). Create the tables from your machine:
 ```bash
-WEB_DATABASE_URL='<pooled Neon URL>' make web-migrate     # applies web/sql/0001-0005
+WEB_DATABASE_URL="$WEB_PROD_DATABASE_URL" make web-migrate     # the pooled Neon URL; applies web/sql/0001-0005
 ```
 
 **2. The folder Vercel deploys.**
