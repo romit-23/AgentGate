@@ -429,3 +429,22 @@ def test_routes_appear_only_once_configured(store: MemoryStore, issuer: FakeIssu
     assert status(_settings(web_database_url=None), "/api/v1/github/webhook") == 404
     assert status(_settings(web_app_url=None), "/api/v1/ingest") == 404
     assert status(_settings(github_app_webhook_secret=None), "/api/v1/ingest") == 401
+
+
+def test_each_upload_attempt_is_noted_for_the_setup_checklist(
+    client: TestClient, store: MemoryStore, issuer: FakeIssuer
+) -> None:
+    install(client)
+    body = _upload_body()
+    body["report"]["dataset_id"] = "x" * (3 * 1024 * 1024)
+    upload(client, issuer, body)
+    assert store.uploads[REPO_ID].outcome == "too_large"
+    upload(client, issuer, _upload_body(format="agentgate.upload/v9"))
+    assert store.uploads[REPO_ID].outcome == "invalid"
+    upload(client, issuer)
+    assert store.uploads[REPO_ID].outcome == "stored"
+    upload(client, issuer)
+    assert store.uploads[REPO_ID].outcome == "duplicate"
+    # A token that fails never counts.
+    client.post("/api/v1/ingest", json=_upload_body(), headers={"authorization": "Bearer x.y.z"})
+    assert store.uploads[REPO_ID].outcome == "duplicate"

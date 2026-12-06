@@ -1,0 +1,11 @@
+{# The setup steps, from what the database knows now. /app/setup?fragment=1 serves this alone, and charts.js polls it until every step is done. #}
+{% set s = setup.steps %}
+<div id="setup-steps" data-complete="{{ 'true' if setup.complete else 'false' }}">
+<ol class="checklist">
+  <li class="done"><span class="tick" aria-hidden="true">✓</span><span>Signed in as <strong>{{ user.login }}</strong></span></li>
+  <li{% if s.installed %} class="done"{% endif %}><span class="tick" aria-hidden="true">{{ "✓" if s.installed else "2" }}</span><span>{% if s.installed %}The AgentGate GitHub App is installed on a repository you can see{% elif not setup.fresh %}Your repository list is out of date: <a href="{{ signin_url }}">refresh it from GitHub</a>{% else %}Install the AgentGate GitHub App on a repository, then <a href="{{ signin_url }}">refresh your list</a>{% endif %}<span class="sr-only">{{ ": done" if s.installed else ": not done" }}</span></span></li>
+  <li{% if s.sending %} class="done"{% endif %}><span class="tick" aria-hidden="true">{{ "✓" if s.sending else "3" }}</span><span>{% if s.sending %}The workflow sends results (<span class="mono">dashboard-url</span> is set){% else %}Add <span class="mono">dashboard-url</span> and <span class="mono">id-token: write</span> to the workflow, then open a pull request that changes your agent{% endif %}<span class="sr-only">{{ ": done" if s.sending else ": not done" }}</span></span></li>
+  <li{% if s.received %} class="done"{% endif %}><span class="tick" aria-hidden="true">{{ "✓" if s.received else "4" }}</span><span>{% if s.received %}First result received{% else %}The first result arrives when the gate finishes{% endif %}<span class="sr-only">{{ ": done" if s.received else ": not done" }}</span></span></li>
+</ol>
+{% if setup.problem %}<p class="form-error">{{ setup.problem }}</p>{% endif %}
+</div>

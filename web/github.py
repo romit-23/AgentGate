@@ -1,9 +1,10 @@
 """GitHub App user sign-in (ADR 0014, D1): the three calls the website makes to GitHub.
 
 1. Send the browser to `authorize_url` (with `state` and a PKCE challenge).
-2. Exchange the returned code for a user token, then read who the user is.
-3. Revoke the token: phase 2 needs only the id, login and avatar, so the website keeps no
-   GitHub token at all.
+2. Exchange the returned code for a user token, then read who the user is and (phase 4) which
+   repositories they can access through the App (`accessible_repos`).
+3. Revoke the token: the website keeps no GitHub token at all. What it learned in step 2 is
+   stored with the session and trusted for 24 hours; signing in again refreshes it.
 
 The App asks for no permissions beyond Metadata (read), so the token can't read code either.
 Unit tests use a fake with the same protocol; nothing here runs in them.
@@ -65,10 +66,30 @@ def authorize_url(client_id: str, redirect_uri: str, state: str, verifier: str) 
     return f"{AUTHORIZE_URL}?{urlencode(query)}"
 
 
+@dataclass(frozen=True)
+class Grant:
+    """A repository the user can access through one of the App's installations."""
+
+    repository_id: int
+    installation_id: int
+
+
+# Bounds on how much one sign-in reads from GitHub: at most this many installations, and this
+# many repositories over all of them, 100 per page. Beyond them the list is cut short (logged).
+MAX_INSTALLATIONS = 100
+MAX_GRANTS = 1000
+PAGE = 100
+
+
 class GitHubOAuth(Protocol):
     async def exchange(self, code: str, verifier: str, redirect_uri: str) -> str: ...
 
     async def user(self, token: str) -> GitHubUser: ...
+
+    async def accessible_repos(self, token: str) -> list[Grant]:
+        """The repositories GitHub says this user can access through the App's installations
+        (`GET /user/installations`, then each one's repositories)."""
+        ...
 
     async def revoke(self, token: str) -> None: ...
 
@@ -127,6 +148,43 @@ class HttpGitHub:
             avatar = None
         return GitHubUser(user_id, login, avatar)
 
+    async def _get_json(self, http: httpx.AsyncClient, url: str, token: str) -> dict[str, Any]:
+        try:
+            r = await http.get(url, headers={**HEADERS, "Authorization": f"Bearer {token}"})
+        except httpx.HTTPError as e:
+            raise GitHubError(f"listing repositories failed: {type(e).__name__}") from None
+        if r.status_code != 200:
+            raise GitHubError(f"listing repositories failed: {r.status_code}")
+        return _json_object(r)
+
+    async def accessible_repos(self, token: str) -> list[Grant]:
+        grants: dict[int, Grant] = {}
+        async with self._http() as http:
+            body = await self._get_json(
+                http, f"{API}/user/installations?per_page={MAX_INSTALLATIONS}", token
+            )
+            installations = _ids(body.get("installations"))
+            if len(installations) >= MAX_INSTALLATIONS:
+                log.warning("repository list cut short at %d installations", MAX_INSTALLATIONS)
+            for installation_id in installations[:MAX_INSTALLATIONS]:
+                page = 1
+                while len(grants) < MAX_GRANTS:
+                    body = await self._get_json(
+                        http,
+                        f"{API}/user/installations/{installation_id}/repositories"
+                        f"?per_page={PAGE}&page={page}",
+                        token,
+                    )
+                    repos = _ids(body.get("repositories"))
+                    for repository_id in repos:
+                        grants.setdefault(repository_id, Grant(repository_id, installation_id))
+                    if len(repos) < PAGE:
+                        break
+                    page += 1
+        if len(grants) >= MAX_GRANTS:
+            log.warning("repository list cut short at %d repositories", MAX_GRANTS)
+        return list(grants.values())[:MAX_GRANTS]
+
     async def revoke(self, token: str) -> None:
         """Best effort: a token that fails to revoke still expires on its own (8 hours)."""
         try:
@@ -142,6 +200,18 @@ class HttpGitHub:
                 log.warning("GitHub token revoke returned %s", r.status_code)
         except httpx.HTTPError as e:
             log.warning("GitHub token revoke failed: %s", type(e).__name__)
+
+
+def _ids(items: object) -> list[int]:
+    """The positive integer `id`s of a list of objects; anything else is skipped."""
+    if not isinstance(items, list):
+        return []
+    out: list[int] = []
+    for item in items:
+        value = item.get("id") if isinstance(item, dict) else None
+        if isinstance(value, int) and not isinstance(value, bool) and value > 0:
+            out.append(value)
+    return out
 
 
 def _json_object(r: httpx.Response) -> dict[str, Any]:

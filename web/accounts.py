@@ -1,13 +1,15 @@
-"""Accounts (ADR 0014, phase 2): GitHub sign-in, sessions, `/app`, settings, sign out, delete.
+"""Accounts (ADR 0014, phase 2): GitHub sign-in, sessions, settings, sign out, delete. The
+repository pages, `/app` included, are in `web/dashboards.py`.
 
 Flow: `/auth/github/start` sets a short-lived cookie with a `state` and a PKCE verifier, then
 sends the browser to GitHub. The state is a nonce and its issue time, signed with a key derived
 from the App's client secret. `/auth/github/callback` checks that the state matches the cookie,
 carries our signature and is under 10 minutes old, all before it calls GitHub. Then it
-exchanges the code (with the verifier), reads the user's id, login and avatar, revokes the
-GitHub token, and creates a session: a random token in an `__Host-` cookie (HttpOnly, Secure,
-SameSite=Lax), its SHA-256 in the database. Sign-out and deletion delete the row, so the session
-ends at once.
+exchanges the code (with the verifier), reads the user's id, login and avatar and (phase 4) the
+repositories they can access through the App, revokes the GitHub token, and creates a session
+holding that repository list for 24 hours: a random token in an `__Host-` cookie (HttpOnly,
+Secure, SameSite=Lax), its SHA-256 in the database. Sign-out and deletion delete the row, so the
+session ends at once.
 
 A session cookie that isn't shaped like one of our tokens never reaches the database. Every
 POST reads its body (at most 4 KB) only after the session is found, then checks the session's
@@ -30,7 +32,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
 from web.body import read_capped
-from web.github import GitHubError, GitHubOAuth, authorize_url
+from web.github import GitHubError, GitHubOAuth, Grant, authorize_url
 from web.render import Page, render
 from web.settings import WebSettings
 from web.store import OpenStore, SignedIn, looks_like_token, new_token, token_hash
@@ -43,7 +45,6 @@ OAUTH_TTL_S = 600
 MAX_FORM_BYTES = 4096
 CLOCK_SKEW_S = 60  # a state "issued" this far in the future still counts (several servers)
 
-APP = Page("/app", "app.html", "Your repositories · AgentGate", "", indexed=False)
 SETTINGS = Page("/app/settings", "settings.html", "Settings · AgentGate", "", indexed=False)
 NOTICE = Page("/auth", "notice.html", "AgentGate", "", indexed=False)
 
@@ -171,9 +172,16 @@ def router(cfg: WebSettings, github: GitHubOAuth, open_store: OpenStore) -> APIR
                 retry=True,
             )
         token = ""
+        grants: list[Grant] | None = None
         try:
             token = await github.exchange(code, verifier, cfg.callback_url)
             gh = await github.user(token)
+            try:
+                # Asked now because the token is revoked below (phase 4, D4).
+                grants = await github.accessible_repos(token)
+            except GitHubError as e:
+                # Signed in, but with no repositories until the next sign-in; /app says so.
+                log.warning("GitHub repository list failed: %s", e)
         except GitHubError as e:
             log.warning("GitHub sign-in failed: %s", e)
             return notice(
@@ -181,28 +189,17 @@ def router(cfg: WebSettings, github: GitHubOAuth, open_store: OpenStore) -> APIR
             )
         finally:
             if token:
-                await github.revoke(token)  # phase 2 keeps no GitHub token
+                await github.revoke(token)  # the website keeps no GitHub token
         session = new_token()
         expires = datetime.now(UTC) + timedelta(days=cfg.web_session_days)
         async with open_store() as store:
             user = await store.upsert_user(gh.id, gh.login, gh.avatar_url)
             await store.create_session(user.id, token_hash(session), new_token(), expires)
+            await store.save_access(token_hash(session), grants)
         resp = RedirectResponse("/app", status_code=303)
         _clear_cookie(resp, OAUTH_COOKIE)
         _set_cookie(resp, SESSION_COOKIE, session, cfg.web_session_days * 86400)
         return _no_store(resp)
-
-    @r.get("/app", include_in_schema=False)
-    async def app_home(request: Request) -> Response:
-        who = await signed_in(request)
-        if who is None:
-            return to_signin()
-        install = (
-            f"https://github.com/apps/{cfg.github_app_slug}/installations/new"
-            if cfg.github_app_slug
-            else None
-        )
-        return page(APP, user=who.user, csrf=who.csrf_token, install_url=install)
 
     @r.get("/app/settings", include_in_schema=False)
     async def settings_page(request: Request) -> Response:

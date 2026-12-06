@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block head %}<script src="/static/js/charts.js" defer></script>{% endblock %}
+{% block content %}
+<section class="wrap app-page">
+  <p class="eyebrow">Setup</p>
+  <h1 class="h2">Send results to this dashboard</h1>
+  <div class="panel">
+    <h2 class="h3">Checklist</h2>
+    <p class="muted">This list updates by itself while the page is open.</p>
+    <div id="setup-live" data-poll="/app/setup?fragment=1" aria-live="polite">
+      {% include "_checklist.html" %}
+    </div>
+    <div class="cta-row">
+      {% if install_url %}<a class="btn btn-primary" href="{{ install_url }}">Install the GitHub App</a>{% endif %}
+      <a class="btn btn-ghost" href="{{ signin_url }}">Refresh from GitHub</a>
+      <a class="btn btn-ghost" href="/app">Your repositories</a>
+    </div>
+  </div>
+  <div class="panel">
+    <h2 class="h3">The workflow file</h2>
+    <p class="muted">The two highlighted lines send each verdict here. The upload holds scores, latency and cost only: no prompts, no answers. A failed upload adds one line to the PR comment and never changes the verdict.</p>
+    <div class="code">
+      <div class="code-bar"><span class="mono">.github/workflows/agentgate.yml</span><button type="button" class="btn-mini" data-copy="#setup-yaml" hidden>Copy</button></div>
+      <pre class="code-body" id="setup-yaml">{% for line, upload in c.SETUP_YAML %}<span class="yl{% if upload %} yl-hi{% endif %}">{{ line.replace("{app_url}", app_url) }}</span>
+{% endfor %}</pre>
+    </div>
+    <p class="fine fine-sm">Shortened. <a href="{{ links.setup }}">Full setup guide</a></p>
+  </div>
+</section>
+{% endblock %}

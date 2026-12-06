@@ -23,6 +23,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.headers import SecurityHeaders
 from web.accounts import router as accounts_router
+from web.dashboards import router as dashboards_router
 from web.github import GitHubOAuth, HttpGitHub
 from web.ingest import router as ingest_router
 from web.oidc import ActionsTokenVerifier
@@ -160,6 +161,7 @@ def create_app(
         gh = github or HttpGitHub(client_id, secret.get_secret_value())
         store = open_store or postgres_store(db.get_secret_value())
         app.include_router(accounts_router(cfg, gh, store))
+        app.include_router(dashboards_router(cfg, store))
     if cfg.webhooks_live or cfg.ingest_live:
         db = cfg.web_database_url
         if db is None:  # both checked it

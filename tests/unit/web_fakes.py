@@ -1,4 +1,6 @@
-"""Test doubles for the website's accounts: a scripted GitHub and an in-memory account store."""
+"""Test doubles for the website: a scripted GitHub, an in-memory store with the same rules as
+`PostgresStore` (sessions, repositories, results, and which repositories a session may see),
+and GitHub's OIDC issuer."""
 
 from __future__ import annotations
 
@@ -17,17 +19,22 @@ import jwt
 from cryptography.hazmat.primitives.asymmetric import rsa
 from jwt.algorithms import RSAAlgorithm
 
-from web.github import GitHubError, GitHubUser
+from web.github import GitHubError, GitHubUser, Grant
 from web.oidc import ISSUER
 from web.store import (
+    ACCESS_TTL,
     MAX_SESSIONS_PER_USER,
     GateResult,
+    HistoryRow,
     Installation,
     Repo,
     RepoAccess,
+    RepoCard,
     SaveOutcome,
     SignedIn,
+    StoredDecision,
     UploadLimits,
+    UploadOutcome,
     User,
     WebStore,
 )
@@ -41,8 +48,11 @@ class FakeGitHub:
     token: str = "ghu_fake_token"
     who: GitHubUser = GitHubUser(4242, "octo-dev", "https://avatars.githubusercontent.com/u/4242")
     fail_user: bool = False
+    fail_repos: bool = False
+    grants: list[Grant] = field(default_factory=list)  # what `accessible_repos` answers
     exchanges: list[tuple[str, str, str]] = field(default_factory=list)
     revoked: list[str] = field(default_factory=list)
+    calls: list[str] = field(default_factory=list)  # the order of calls made with the token
 
     async def exchange(self, code: str, verifier: str, redirect_uri: str) -> str:
         self.exchanges.append((code, verifier, redirect_uri))
@@ -51,11 +61,19 @@ class FakeGitHub:
         return self.token
 
     async def user(self, token: str) -> GitHubUser:
+        self.calls.append("user")
         if self.fail_user or token != self.token:
             raise GitHubError("reading the user failed: 401")
         return self.who
 
+    async def accessible_repos(self, token: str) -> list[Grant]:
+        self.calls.append("repos")
+        if self.fail_repos or token != self.token or token in self.revoked:
+            raise GitHubError("listing repositories failed: 401")
+        return list(self.grants)
+
     async def revoke(self, token: str) -> None:
+        self.calls.append("revoke")
         self.revoked.append(token)
 
 
@@ -64,6 +82,14 @@ class _Session:
     user_id: int
     csrf_token: str
     expires_at: datetime
+    access_until: datetime | None = None
+    grants: dict[int, int] = field(default_factory=dict)  # repository id -> installation id
+
+
+@dataclass
+class _Upload:
+    at: datetime
+    outcome: str
 
 
 @dataclass
@@ -79,6 +105,7 @@ class MemoryStore:
     deleted_installations: set[int] = field(default_factory=set)
     full: bool = False  # pretend the results table is at its size limit
     results: dict[tuple[int, UUID], tuple[GateResult, datetime]] = field(default_factory=dict)
+    uploads: dict[int, _Upload] = field(default_factory=dict)  # repository id -> last attempt
     opened: int = 0
 
     def open(self) -> AbstractAsyncContextManager[WebStore]:
@@ -113,7 +140,7 @@ class MemoryStore:
         s = self.sessions.get(id_hash)
         if s is None or s.expires_at <= datetime.now(UTC) or s.user_id not in self.users:
             return None
-        return SignedIn(self.users[s.user_id], s.csrf_token)
+        return SignedIn(self.users[s.user_id], s.csrf_token, s.access_until)
 
     async def delete_session(self, id_hash: bytes) -> None:
         self.sessions.pop(id_hash, None)
@@ -191,6 +218,105 @@ class MemoryStore:
         for _, old in mine[: max(0, len(mine) + 1 - limits.kept_per_repo)]:
             del self.results[old]
         return "stored"
+
+    async def record_upload(self, repository_id: int, outcome: UploadOutcome) -> None:
+        if repository_id in self.repos:
+            self.uploads[repository_id] = _Upload(datetime.now(UTC), outcome)
+
+    # --- what a signed-in user sees ---------------------------------------------------------
+
+    async def save_access(self, id_hash: bytes, grants: Sequence[Grant] | None) -> None:
+        s = self.sessions.get(id_hash)
+        if s is None:
+            return
+        s.access_until = None if grants is None else datetime.now(UTC) + ACCESS_TTL
+        s.grants = {} if grants is None else {g.repository_id: g.installation_id for g in grants}
+
+    def _visible(self, id_hash: bytes) -> list[int]:
+        """The same rule as PostgresStore's `_VISIBLE` join."""
+        s, now = self.sessions.get(id_hash), datetime.now(UTC)
+        if s is None or s.expires_at <= now or s.access_until is None or s.access_until <= now:
+            return []
+        return [
+            rid
+            for rid, iid in s.grants.items()
+            if rid in self.repos and self.repos[rid][1] == iid and iid in self.installations
+        ]
+
+    def _card(self, rid: int) -> RepoCard:
+        repo, iid = self.repos[rid]
+        mine = sorted(
+            (r for (k, _), (r, _) in self.results.items() if k == rid),
+            key=lambda r: (r.decided_at, str(r.decision_id)),
+            reverse=True,
+        )
+        upload = self.uploads.get(rid)
+        return RepoCard(
+            repository_id=rid,
+            full_name=repo.full_name,
+            private=repo.private,
+            suspended=iid in self.suspended,
+            results=len(mine),
+            latest_verdict=mine[0].verdict if mine else None,
+            latest_at=mine[0].decided_at if mine else None,
+            last_upload_at=upload.at if upload else None,
+            last_upload_outcome=upload.outcome if upload else None,
+        )
+
+    async def visible_repos(self, id_hash: bytes) -> list[RepoCard]:
+        cards = [self._card(rid) for rid in self._visible(id_hash)]
+        cards.sort(key=lambda c: c.full_name.lower())
+        cards.sort(key=lambda c: c.latest_at or datetime.min.replace(tzinfo=UTC), reverse=True)
+        return cards
+
+    async def visible_repo(self, id_hash: bytes, full_name: str) -> RepoCard | None:
+        cards = await self.visible_repos(id_hash)
+        return next((c for c in cards if c.full_name.lower() == full_name.lower()), None)
+
+    def _results(self, id_hash: bytes, repository_id: int) -> list[tuple[GateResult, datetime]]:
+        if repository_id not in self._visible(id_hash):
+            return []
+        mine = [v for (rid, _), v in self.results.items() if rid == repository_id]
+        # Newest first, ties broken by decision id ascending (as PostgresStore orders them).
+        mine.sort(key=lambda v: str(v[0].decision_id))
+        mine.sort(key=lambda v: v[0].decided_at, reverse=True)
+        return mine
+
+    async def history(
+        self, id_hash: bytes, repository_id: int, limit: int, offset: int
+    ) -> list[HistoryRow]:
+        rows = self._results(id_hash, repository_id)[offset : offset + limit]
+        return [
+            HistoryRow(
+                decision_id=r.decision_id,
+                pr_number=r.pr_number,
+                head_sha=r.head_sha,
+                verdict=r.verdict,
+                decided_at=r.decided_at,
+                metrics=list(r.report.get("verdict", {}).get("metrics", [])),
+                candidate_cost_usd=r.report.get("candidate", {}).get("cost_usd"),
+            )
+            for r, _ in rows
+        ]
+
+    async def decision(
+        self, id_hash: bytes, repository_id: int, decision_id: UUID
+    ) -> StoredDecision | None:
+        for r, received in self._results(id_hash, repository_id):
+            if r.decision_id == decision_id:
+                return StoredDecision(
+                    decision_id=r.decision_id,
+                    pr_number=r.pr_number,
+                    head_sha=r.head_sha,
+                    base_sha=r.base_sha,
+                    verdict=r.verdict,
+                    decided_at=r.decided_at,
+                    received_at=received,
+                    run_id=r.run_id,
+                    report=r.report,
+                    runs=[run["run"] for run in r.runs if "run" in run],
+                )
+        return None
 
 
 # --- GitHub Actions OIDC ------------------------------------------------------------------------
