@@ -53,6 +53,8 @@ class WebSettings(BaseSettings):
     github_app_client_secret: SecretStr | None = None
     # The App's URL name, for its install link (https://github.com/apps/<slug>).
     github_app_slug: str | None = None
+    # Phase 3: GitHub signs each webhook delivery with this (the App's "Webhook secret").
+    github_app_webhook_secret: SecretStr | None = None
     web_session_days: int = Field(default=14, gt=0, le=90)
 
     @field_validator("web_site_url")
@@ -76,6 +78,16 @@ class WebSettings(BaseSettings):
                 self.github_app_client_secret,
             )
         )
+
+    @property
+    def webhooks_live(self) -> bool:
+        """GitHub's installation webhooks need the database and the webhook secret."""
+        return bool(self.web_database_url and self.github_app_webhook_secret)
+
+    @property
+    def ingest_live(self) -> bool:
+        """Uploads need the database, and the app's origin: it's the tokens' audience."""
+        return bool(self.web_database_url and self.web_app_url)
 
     @property
     def callback_url(self) -> str:

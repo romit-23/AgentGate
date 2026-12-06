@@ -7,7 +7,7 @@ unreachable Postgres skips them; in CI (`CI=true`) it fails, so a broken service
 from __future__ import annotations
 
 import os
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterator
 from pathlib import Path
 
 import psycopg
@@ -86,3 +86,21 @@ def corpus() -> list[KBDocument]:
 @pytest.fixture
 def embedder() -> HashingEmbedder:
     return HashingEmbedder(dim=768)
+
+
+WEB_TEST_DB = "agentgate_web_test"
+
+
+@pytest.fixture
+def web_url(test_settings: Settings) -> Iterator[str]:
+    """A fresh, empty website database (web/sql/), dropped afterwards."""
+    url = test_settings.database_url.get_secret_value()
+    admin = make_conninfo(url, dbname="postgres")
+    with psycopg.connect(admin, autocommit=True) as c:
+        c.execute(sql.SQL("DROP DATABASE IF EXISTS {}").format(sql.Identifier(WEB_TEST_DB)))
+        c.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(WEB_TEST_DB)))
+    yield make_conninfo(url, dbname=WEB_TEST_DB)
+    with psycopg.connect(admin, autocommit=True) as c:
+        c.execute(
+            sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(WEB_TEST_DB))
+        )

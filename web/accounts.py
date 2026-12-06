@@ -23,18 +23,17 @@ import hashlib
 import hmac
 import logging
 import time
-from collections.abc import Callable
-from contextlib import AbstractAsyncContextManager
 from datetime import UTC, datetime, timedelta
 from urllib.parse import parse_qs
 
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
+from web.body import read_capped
 from web.github import GitHubError, GitHubOAuth, authorize_url
 from web.render import Page, render
 from web.settings import WebSettings
-from web.store import AccountStore, SignedIn, looks_like_token, new_token, token_hash
+from web.store import OpenStore, SignedIn, looks_like_token, new_token, token_hash
 
 log = logging.getLogger(__name__)
 
@@ -47,8 +46,6 @@ CLOCK_SKEW_S = 60  # a state "issued" this far in the future still counts (sever
 APP = Page("/app", "app.html", "Your repositories · AgentGate", "", indexed=False)
 SETTINGS = Page("/app/settings", "settings.html", "Settings · AgentGate", "", indexed=False)
 NOTICE = Page("/auth", "notice.html", "AgentGate", "", indexed=False)
-
-OpenStore = Callable[[], AbstractAsyncContextManager[AccountStore]]
 
 
 def _set_cookie(resp: Response, name: str, value: str, max_age: int) -> None:
@@ -92,16 +89,10 @@ def state_is_ours(key: bytes, state: str, now: int) -> bool:
 
 
 async def _read_form(request: Request) -> dict[str, str] | None:
-    """The urlencoded body, or None past `MAX_FORM_BYTES`: stops reading there instead of
-    buffering whatever was sent. One value per field."""
-    declared = request.headers.get("content-length", "")
-    if declared and (not declared.isdigit() or int(declared) > MAX_FORM_BYTES):
+    """The urlencoded body, or None past `MAX_FORM_BYTES`. One value per field."""
+    body = await read_capped(request, MAX_FORM_BYTES)
+    if body is None:
         return None
-    body = b""
-    async for chunk in request.stream():
-        body += chunk
-        if len(body) > MAX_FORM_BYTES:
-            return None
     fields = parse_qs(body.decode("utf-8", "replace"), keep_blank_values=True)
     return {k: v[0] for k, v in fields.items()}
 

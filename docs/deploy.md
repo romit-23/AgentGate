@@ -120,7 +120,7 @@ GitHub sign-in, sessions, `/app` and `/app/settings` (`web/accounts.py`). They s
 - Webhook: untick "Active" for now (phase 3 turns it on).
 - Permissions: only the mandatory **Metadata: read**.
 - Installable on any account.
-- GitHub asks for a private key before the App can be installed. Phase 3 needs it for installation events; generate it then and keep the `.pem` out of the repo and chat.
+- GitHub may ask for a private key before the App can be installed. The website doesn't use it (webhooks need only the webhook secret, phase 3); if you generate one, keep the `.pem` out of the repo and chat.
 - Then Credentials → Client secrets → **New secret** (GitHub shows it once) and put it, with the Client ID and the App's URL name, in `.env`: `GITHUB_APP_CLIENT_ID`, `GITHUB_APP_CLIENT_SECRET`, `GITHUB_APP_SLUG`. Never in the repo or chat.
 
 **2. The database.** The website has its own (Neon free in production). Locally, on the compose Postgres:
@@ -138,6 +138,22 @@ How it works:
 - Every POST checks a per-session CSRF token. It also checks `Origin` when the browser sends a real one: because of `Referrer-Policy: no-referrer`, browsers send `Origin: null` with our own forms.
 
 Rate limits and HSTS come with the deployment (phase 5).
+
+## Repositories and uploads (phase 3)
+
+Two routes, each on only once it's configured:
+
+- `POST /api/v1/github/webhook` (needs `GITHUB_APP_WEBHOOK_SECRET` and `WEB_DATABASE_URL`). GitHub tells the website where the App is installed: `installation` (created, deleted, suspend, unsuspend) and `installation_repositories` (added, removed) fill `installations` and `repos` (`web/sql/0002_repos_and_results.sql`). Every delivery's `X-Hub-Signature-256` is checked before anything is parsed, and each delivery id is applied once. Uninstalling the App, or removing a repository from it, deletes that repository's uploaded results, and a deleted installation is remembered so a late or redelivered `created` can't bring it back.
+- `POST /api/v1/ingest` (needs `WEB_APP_URL` and `WEB_DATABASE_URL`). The action uploads each gate decision with a GitHub Actions OIDC token (audience = `WEB_APP_URL`), verified against GitHub's published keys. Accepted only from `pull_request` / `pull_request_target` runs of a repository with the App installed and not suspended; checked before the body is read. Limits (`UploadLimits` in `web/store.py`), enforced in one locked transaction per repository: 60 uploads an hour, 200 a day, the newest 200 results kept, 2 MB and 5,000 case-runs per run per upload, and no new uploads once `gate_results` reaches 300 MB (Neon free has 0.5 GB). Stored once per decision. The run link is built from the token's repository and run id, never taken from the upload. The format is `agentgate.upload/v1` (`web/upload.py`): the report and the per-case scores, latency and cost. Anything else in an upload, prompts or answers included, is dropped before it's stored.
+
+**Owner steps, once the app has a public address (phase 5, Vercel):**
+1. Generate a webhook secret locally (`python -c "import secrets; print(secrets.token_hex(32))"`), put it in the Vercel project's environment as `GITHUB_APP_WEBHOOK_SECRET`, and paste the same value in the App's settings → Webhook → Secret. Never in the repo or chat.
+2. In the App's settings: tick Webhook "Active" and set the URL to `https://<app>/api/v1/github/webhook`. GitHub sends installation events to every App with an active webhook; the website ignores the rest.
+3. Check: Advanced → Recent Deliveries shows the ping answered `200 {"status":"pong"}`. Install the App on a repository; its row appears in `repos`.
+
+GitHub can't reach `localhost`, so until then the routes are tested with signed fake deliveries and fake OIDC tokens (`tests/unit/test_web_repos.py`, `tests/integration/test_web_repos.py`).
+
+**Users** (from the agentgate-ci release after 0.1.0): install the App on the repository, then in the workflow add `permissions: id-token: write` and the action input `dashboard-url: https://<app>`. A failed upload adds one line to the PR comment and never changes the verdict.
 
 ## Rollback
 

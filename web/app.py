@@ -22,12 +22,14 @@ from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.headers import SecurityHeaders
-from web.accounts import OpenStore
 from web.accounts import router as accounts_router
 from web.github import GitHubOAuth, HttpGitHub
+from web.ingest import router as ingest_router
+from web.oidc import ActionsTokenVerifier
 from web.render import STATIC_DIR, Page, render, transcript
 from web.settings import WebSettings
-from web.store import AccountStore, PostgresStore
+from web.store import OpenStore, PostgresStore, UploadLimits, WebStore
+from web.webhooks import router as webhooks_router
 
 log = logging.getLogger(__name__)
 
@@ -121,9 +123,9 @@ def error_page(status: int, settings: WebSettings) -> str:
 
 
 def postgres_store(database_url: str) -> OpenStore:
-    def open_store() -> AbstractAsyncContextManager[AccountStore]:
+    def open_store() -> AbstractAsyncContextManager[WebStore]:
         @asynccontextmanager
-        async def cm() -> AsyncIterator[AccountStore]:
+        async def cm() -> AsyncIterator[WebStore]:
             async with PostgresStore.connect(database_url) as store:
                 yield store
 
@@ -137,8 +139,11 @@ def create_app(
     *,
     github: GitHubOAuth | None = None,
     open_store: OpenStore | None = None,
+    oidc: ActionsTokenVerifier | None = None,
+    upload_limits: UploadLimits | None = None,
 ) -> FastAPI:
-    """The website. `github` and `open_store` replace GitHub and Postgres in tests."""
+    """The website. `github`, `open_store` and `oidc` replace GitHub, Postgres and GitHub's
+    OIDC keys in tests. Each group of routes is mounted only once it is configured."""
     cfg = settings or WebSettings()
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     app.state.web_settings = cfg
@@ -155,6 +160,16 @@ def create_app(
         gh = github or HttpGitHub(client_id, secret.get_secret_value())
         store = open_store or postgres_store(db.get_secret_value())
         app.include_router(accounts_router(cfg, gh, store))
+    if cfg.webhooks_live or cfg.ingest_live:
+        db = cfg.web_database_url
+        if db is None:  # both checked it
+            raise RuntimeError("repository routes are live without a database")
+        store = open_store or postgres_store(db.get_secret_value())
+        if cfg.webhooks_live:
+            app.include_router(webhooks_router(cfg, store))
+        if cfg.ingest_live and cfg.web_app_url is not None:
+            verifier = oidc or ActionsTokenVerifier(audience=cfg.web_app_url)
+            app.include_router(ingest_router(cfg, verifier, store, upload_limits))
 
     def page_route(page: Page) -> None:
         async def handler() -> HTMLResponse:
