@@ -153,7 +153,7 @@ Two routes, each on only once it's configured:
 
 GitHub can't reach `localhost`, so until then the routes are tested with signed fake deliveries and fake OIDC tokens (`tests/unit/test_web_repos.py`, `tests/integration/test_web_repos.py`).
 
-**Users** (from the agentgate-ci release after 0.1.0): install the App on the repository, then in the workflow add `permissions: id-token: write` and the action input `dashboard-url: https://<app>`. A failed upload adds one line to the PR comment and never changes the verdict.
+**Users** (from agentgate-ci 0.2.0): install the App on the repository, then in the workflow add `permissions: id-token: write` and the action input `dashboard-url: https://<app>`. A failed upload adds one line to the PR comment and never changes the verdict.
 
 ## Per-repository dashboards (phase 4)
 

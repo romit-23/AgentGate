@@ -1,6 +1,6 @@
 [project]
 name = "agentgate-ci"
-version = "0.1.0"
+version = "0.2.0"
 description = "CI/CD release gate for LLM agents: blocks a merge when quality, safety, cost or latency regress significantly"
 readme = "README.md"
 license = "MIT"

@@ -21,8 +21,8 @@ The steps, as they were done:
 
 Tag this repository (`v0.1.1`, …), update the `uses: romit-23/AgentGate/action@…` line and the version in the wrapper, copy it over and release the wrapper with the same tag. The test fails if the wrapper's tag and `pyproject.toml`'s version disagree.
 
-**Pending for 0.2.0:** the wrapper in this repo already has the `dashboard-url` input (website phase 3), which only `action/action.yml` after v0.1.0 understands. Don't copy the wrapper to `romit-23/agentgate-action` until this repo is tagged `v0.2.0` and the `uses:` line points at it.
+**0.2.0:** adds the `dashboard-url` input (website phase 3), which only `action/action.yml` from v0.2.0 understands, so the wrapper's `uses:` line pins `v0.2.0`. Release order: tag `v0.2.0` here (PyPI through `release.yml`), then copy the three files to `romit-23/agentgate-action`, tag `v0.2.0`, move `v0`, and publish release v0.2.0 to the Marketplace. Never copy the wrapper ahead of the tag it pins.
 
 ## Using the action from this repository directly
 
-`uses: romit-23/AgentGate/action@v0.1.0` works as well, without the Marketplace. It's the same action.
+`uses: romit-23/AgentGate/action@v0.2.0` works as well, without the Marketplace. It's the same action.
