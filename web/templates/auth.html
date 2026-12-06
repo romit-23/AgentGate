@@ -12,7 +12,7 @@
     <p class="auth-sub">See every verdict for your repositories in one place.</p>
     {% endif %}
     {% if accounts_live %}
-    <a class="btn btn-github" href="/auth/github">{% include "_github_mark.html" %}Continue with GitHub</a>
+    <a class="btn btn-github" href="{{ signin_url }}">{% include "_github_mark.html" %}Continue with GitHub</a>
     {% else %}
     <button type="button" class="btn btn-github" disabled aria-describedby="soon">{% include "_github_mark.html" %}Continue with GitHub</button>
     <p class="auth-soon" id="soon"><span class="pill pill-none">COMING SOON</span> Accounts open soon. The gate works today without one.</p>

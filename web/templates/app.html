@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="wrap app-page">
+  <p class="eyebrow">Dashboard</p>
+  <h1 class="h2">Your repositories</h1>
+  <div class="panel empty">
+    <h2 class="h3">No repositories yet</h2>
+    <p class="muted">Each pull request's verdict will show here, with its history. The action can't upload results yet: that's the next release. Until then the PR comment and the check work exactly as they do today.</p>
+    <ol class="checklist">
+      <li class="done"><span class="tick" aria-hidden="true">✓</span> Signed in as <strong>{{ user.login }}</strong></li>
+      <li><span class="tick" aria-hidden="true">2</span> Install the AgentGate GitHub App on a repository</li>
+      <li><span class="tick" aria-hidden="true">3</span> Add the workflow, then open a pull request that changes your agent</li>
+    </ol>
+    <div class="cta-row">
+      {% if install_url %}<a class="btn btn-primary" href="{{ install_url }}">Install on a repository</a>{% endif %}
+      <a class="btn btn-ghost" href="{{ links.setup }}">Setup guide</a>
+      <a class="btn btn-ghost" href="{{ demo_url }}">See the demo dashboard</a>
+    </div>
+  </div>
+</section>
+{% endblock %}

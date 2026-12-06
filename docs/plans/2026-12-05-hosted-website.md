@@ -1,6 +1,6 @@
 # Plan: the AgentGate website (homepage + accounts + each user's own dashboard)
 
-> **Status (2026-12-06):** phase 0 done (mockup approved); phase 1 code done on `feat/website-phase1` (`web/`, static export, tests, Lighthouse checked; see docs/deploy.md). D1–D8 confirmed by the owner (D1–D4, D7, D8 as recommended; D5/D6 changed to $0 hosting, see the table). ADR: [0014](../decisions/0014-hosted-website.md). Where this file still says Fly, ADR 0014 wins.
+> **Status (2026-12-06):** phase 0 done (mockup approved); phase 1 done and live at https://agentgate-ci.pages.dev (PR #33); phase 2 code done on `feat/website-phase2` (GitHub sign-in, sessions, `/app`, settings, sign out, delete; tested with a fake GitHub and on Postgres; waiting for the owner to create the GitHub App). D1–D8 confirmed by the owner (D1–D4, D7, D8 as recommended; D5/D6 changed to $0 hosting, see the table). ADR: [0014](../decisions/0014-hosted-website.md). Where this file still says Fly, ADR 0014 wins.
 >
 > Paste this whole file into a new Claude Code session opened in `/home/adra2307/Desktop/agentgate`,
 > or tell the session: "Read docs/plans/2026-12-05-hosted-website.md and follow it."
@@ -170,7 +170,7 @@ API:
 
 **Phase 4: per-repo dashboards.** `RepoReader`, `/app/{owner}/{repo}` and run pages reusing the dashboard templates, setup page with a live checklist, RLS, isolation tests, `dataviz` pass on trends.
 
-**Phase 5: hardening and launch.** Security review, rate limits, e2e (Playwright: homepage → video plays → sign-in redirects to a fake GitHub → `/app` → repo → run), a11y review, Lighthouse, deploy: the app to Vercel Hobby and the static site to Cloudflare Pages (owner creates both projects and sets the secrets; no card), the README's top links pointing to the website, Marketplace README "Where to see your results".
+**Phase 5: hardening and launch.** Security review, rate limits (in Postgres, per D5; they must cover `/auth/github/start` and `/auth/github/callback`: since the phase 2 review the state is signed and expires on the server, but a client that fetches a fresh state each time can still make the app call GitHub's token endpoint once per attempt), e2e (Playwright: homepage → video plays → sign-in redirects to a fake GitHub → `/app` → repo → run), a11y review, Lighthouse, deploy: the app to Vercel Hobby and the static site to Cloudflare Pages (owner creates both projects and sets the secrets; no card), the README's top links pointing to the website, Marketplace README "Where to see your results".
 
 ## 11. Owner-only steps (the session prepares, the owner does)
 

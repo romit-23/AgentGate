@@ -121,7 +121,7 @@ code, pre, .mono { font-family: var(--mono); }
 .btn-sm { min-height: 38px; padding: 9px 16px; font-size: 14.5px; border-radius: 9px; }
 .btn-primary { background: var(--blue); color: var(--blue-ink); }
 .btn-primary:hover { color: var(--blue-ink); transform: translateY(-1px); box-shadow: 0 10px 30px -10px var(--blue); }
-.btn-ghost { border-color: var(--line-2); color: var(--text); font-weight: 500; }
+.btn-ghost { border-color: var(--line-2); color: var(--text); font-weight: 500; background: transparent; }
 .btn-ghost:hover { color: var(--text); background: var(--none-bg); border-color: var(--faint); }
 .icon-play { width: 12px; height: 12px; fill: currentColor; }
 .btn-mini {
@@ -388,6 +388,35 @@ details[open] > summary .chev { transform: rotate(180deg); }
    when js-on.js ran (JavaScript on, motion allowed); it removes .js again if site.js never
    arrives, so nothing stays hidden. */
 .js:not(.ready) [data-intro] { visibility: hidden; }
+
+/* Account pages (phase 2) */
+.app-page { padding-top: 72px; padding-bottom: 112px; max-width: 880px; }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 18px; padding: 28px 30px; margin-top: 24px; }
+.panel .h3 { font-size: 22px; letter-spacing: -0.01em; margin-bottom: 8px; }
+.panel .cta-row { margin-top: 24px; }
+.checklist { list-style: none; margin: 22px 0 0; padding: 0; display: grid; gap: 12px; }
+.checklist li { display: flex; align-items: center; gap: 12px; color: var(--muted); }
+.checklist .done { color: var(--text); }
+.tick { display: inline-grid; place-items: center; width: 26px; height: 26px; flex: none; border-radius: 50%; border: 1px solid var(--line-2); font: 500 12.5px/1 var(--mono); }
+.done .tick { background: var(--green-bg); border-color: transparent; color: var(--green); }
+.identity { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+.identity p { margin: 0; }
+.identity .strong { font-weight: 600; font-size: 17px; }
+.avatar { border-radius: 50%; border: 1px solid var(--line-2); }
+.push { margin-left: auto; }
+.danger { border-color: var(--red-bg); }
+.field-row { display: grid; gap: 10px; margin-top: 18px; max-width: 420px; }
+.field-row label { font-size: 15px; color: var(--muted); }
+.field-row input[type=text] { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line-2); border-radius: 10px; padding: 10px 12px; }
+.field-row input[aria-invalid=true] { border-color: var(--red); }
+.form-error { margin: 0; color: var(--red); font-size: 14.5px; }
+/* A deeper red than --red so white text passes 4.5:1 in both themes. */
+.btn-danger { background: #c42b38; color: #fff; justify-self: start; }
+.btn-danger:hover { color: #fff; transform: translateY(-1px); }
+.nav-user { display: inline-flex; align-items: center; gap: 8px; color: var(--text); font-size: 14.5px; text-decoration: none; }
+.nav-user:hover { color: var(--text); text-decoration: underline; }
+.nav-user img { border-radius: 50%; }
+.stack { display: grid; gap: 10px; margin-top: 24px; }
 
 @media (max-width: 760px) {
   .wrap { padding-left: 20px; padding-right: 20px; }
