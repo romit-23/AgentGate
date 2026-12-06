@@ -87,9 +87,9 @@ or drag the `site/` folder into a new Pages project in the Cloudflare dashboard.
 
 ## The public website (static, Cloudflare Pages)
 
-**Live:** https://agentgate-ci.pages.dev (Cloudflare Pages project `agentgate-ci`, first deployed 2026-12-06 by direct upload; "Demo dashboard" points at https://agentgate-dashboard.pages.dev). The privacy and terms pages stay marked drafts until accounts open (owner, 2026-12-06).
+**Live:** https://agentgate-ci.pages.dev (Cloudflare Pages project `agentgate-ci`, first deployed 2026-12-06 by direct upload; "Demo dashboard" points at https://agentgate-dashboard.pages.dev). The owner approved the privacy and terms pages on 2026-12-06.
 
-The homepage, `/signin`, `/signup` (disabled until accounts ship), `/privacy` and `/terms` (marked drafts), from `web/` ([ADR 0014](decisions/0014-hosted-website.md)). Free: Cloudflare Pages, direct upload, a `*.pages.dev` subdomain, no card.
+The homepage, `/signin`, `/signup` (disabled until accounts ship), `/privacy` and `/terms` (approved by the owner 2026-12-06), from `web/` ([ADR 0014](decisions/0014-hosted-website.md)). Free: Cloudflare Pages, direct upload, a `*.pages.dev` subdomain, no card.
 
 ```bash
 make web                                              # local, http://localhost:8001, live templates
@@ -173,7 +173,7 @@ To check with real GitHub once deployed: an organization member whose access com
 - the sign-in counter is keyed on the real client address.
 
 Still to do:
-- re-export the Pages site (step 5; it makes sign-in public, so approve the privacy and terms drafts first);
+- re-export the Pages site (step 5; it makes sign-in public; privacy and terms approved 2026-12-06);
 - the 0.2.0 release;
 - the org base-permission check.
 

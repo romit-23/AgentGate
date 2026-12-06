@@ -393,7 +393,6 @@ details[open] > summary .chev { transform: rotate(180deg); }
 .legal strong { color: var(--text); }
 .legal ul { padding-left: 20px; }
 .legal li + li { margin-top: 10px; }
-.draft { display: flex; gap: 12px; align-items: baseline; padding: 14px 18px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--muted); font-size: 14.5px; }
 .error-page { padding-top: 140px; padding-bottom: 160px; }
 
 /* Motion: until site.js has set the start states, the hero's animated parts stay hidden. Only

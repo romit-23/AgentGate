@@ -1,4 +1,4 @@
-"""The public website (ADR 0014): homepage, sign-in and sign-up pages, legal drafts.
+"""The public website (ADR 0014): homepage, sign-in and sign-up pages, privacy and terms.
 
     uv run uvicorn web.app:app --port 8001
 
@@ -82,13 +82,13 @@ PAGES = (
     Page(
         "/privacy",
         "privacy.html",
-        "Privacy (draft) · AgentGate",
+        "Privacy · AgentGate",
         "What the AgentGate website stores, and how to delete it.",
     ),
     Page(
         "/terms",
         "terms.html",
-        "Terms (draft) · AgentGate",
+        "Terms · AgentGate",
         "The terms for using the AgentGate website.",
     ),
 )
