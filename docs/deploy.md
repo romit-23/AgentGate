@@ -155,6 +155,16 @@ GitHub can't reach `localhost`, so until then the routes are tested with signed 
 
 **Users** (from the agentgate-ci release after 0.1.0): install the App on the repository, then in the workflow add `permissions: id-token: write` and the action input `dashboard-url: https://<app>`. A failed upload adds one line to the PR comment and never changes the verdict.
 
+## Per-repository dashboards (phase 4)
+
+Mounted with the accounts (`web/dashboards.py`): `/app` lists the signed-in user's repositories, `/app/{owner}/{repo}` shows each decision with trend charts, `/app/{owner}/{repo}/decisions/{id}` renders one stored report, and `/app/setup` is a checklist that updates itself (App installed, the workflow sends results, first result stored).
+
+Who sees what: at sign-in, before the GitHub token is revoked, the callback asks GitHub which repositories the user can access through the App (`GET /user/installations`, then each installation's repositories; at most 100 installations, 1,000 repositories and 5 seconds, after which it keeps what it read) and stores the ids with the session (`session_repos`, `web/sql/0004_dashboard_access.sql`) for 24 hours. Every dashboard query joins that list on both the repository and its installation, so uninstalling the App or moving a repository hides it at once; after 24 hours the user signs in again. A repository someone can't see answers the same 404 as one that doesn't exist. Nothing new to configure, and the App still asks only for Metadata: read.
+
+**Owner step (optional, with the Vercel deploy):** in the App's settings → Post installation, set the Setup URL to `https://<app>/app/setup` and tick "Redirect on update", so users land on the checklist after installing. Leave "Request user authorization (OAuth) during installation" off: the sign-in needs its own `state`.
+
+To check with real GitHub once deployed: an organization member whose access comes only from the org's base permission should see the org's repositories (GitHub documents the listing as "repositories the user has explicit permission to access"; the fakes can't settle this).
+
 ## Rollback
 
 ```bash

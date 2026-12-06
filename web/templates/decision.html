@@ -1,0 +1,111 @@
+{% extends "base.html" %}
+{% block content %}
+{% set pill = d.verdict if d.verdict in ('pass', 'warn', 'block') else 'none' %}
+<section class="wrap app-page app-wide">
+  <p class="crumb"><a href="/app">Your repositories</a> / <a href="{{ base }}">{{ card.full_name }}</a></p>
+  <div class="repo-head">
+    <h1 class="h2 repo-title">PR #{{ d.pr_number }}</h1>
+    <span class="pill pill-{{ pill }}">{{ ch.verdict_word(d.verdict) }}</span>
+  </div>
+  <p class="muted">Decided {{ d.decided_at.strftime("%-d %b %Y, %H:%M UTC") }} · commit <span class="mono">{{ d.head_sha[:7] }}</span>{% if d.base_sha %} against <span class="mono">{{ d.base_sha[:7] }}</span>{% endif %}</p>
+  {% if gh %}
+  <div class="cta-row cta-tight">
+    <a class="btn btn-ghost btn-sm" href="{{ gh.pr }}" rel="noopener noreferrer">Pull request on GitHub</a>
+    {% if gh.commit %}<a class="btn btn-ghost btn-sm" href="{{ gh.commit }}" rel="noopener noreferrer">Commit</a>{% endif %}
+    {% if gh.run %}<a class="btn btn-ghost btn-sm" href="{{ gh.run }}" rel="noopener noreferrer">Workflow run</a>{% endif %}
+  </div>
+  {% endif %}
+
+  <section aria-labelledby="metrics-title">
+    <h2 id="metrics-title" class="h3 section-title">Metrics</h2>
+    {% if v.metrics %}
+    <div class="table-scroll panel flush">
+      <table>
+        <thead><tr><th scope="col">Metric</th><th scope="col" class="num">Baseline</th><th scope="col" class="num">Candidate</th><th scope="col" class="num">Change</th><th scope="col" class="num">{{ ((v.stats.confidence or 0.95) * 100) | round | int }}% interval</th><th scope="col" class="num">Cases</th><th scope="col">Verdict</th><th scope="col">Why</th></tr></thead>
+        <tbody>
+          {% for m in v.metrics %}
+          <tr{% if m.verdict == "block" %} class="row-hot"{% endif %}>
+            <td>{{ m.label }}</td>
+            <td class="num">{{ m.baseline }}</td>
+            <td class="num">{{ m.candidate }}</td>
+            <td class="num">{{ m.delta }}</td>
+            <td class="num nowrap">{{ m.ci }}</td>
+            <td class="num">{{ m.n if m.n is not none else "—" }}</td>
+            <td><span class="pill pill-{{ m.verdict if m.verdict in ('pass', 'warn', 'block') else 'none' }}">{{ {"pass": "Pass", "warn": "Warn", "block": "Blocked", "skipped": "Skipped"}.get(m.verdict, m.verdict) }}</span></td>
+            <td class="why">{{ m.reason }}{% if m.note %} <span class="muted">({{ m.note }})</span>{% endif %}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <p class="panel muted">This decision compared no metrics.</p>
+    {% endif %}
+  </section>
+
+  {% if v.suggestions %}
+  <section aria-labelledby="next-title">
+    <h2 id="next-title" class="h3 section-title">What to do next</h2>
+    <ul class="panel plain-list">{% for s in v.suggestions %}<li>{{ s }}</li>{% endfor %}</ul>
+  </section>
+  {% endif %}
+
+  {% if v.flipped %}
+  <section aria-labelledby="flipped-title">
+    <h2 id="flipped-title" class="h3 section-title">Cases that got worse</h2>
+    <div class="table-scroll panel flush">
+      <table>
+        <thead><tr><th scope="col">Case</th><th scope="col" class="num">Baseline score</th><th scope="col" class="num">Candidate score</th></tr></thead>
+        <tbody>{% for f in v.flipped[:100] %}<tr><td class="mono">{{ f.case_id }}</td><td class="num">{{ f.baseline }}</td><td class="num">{{ f.candidate }}</td></tr>{% endfor %}</tbody>
+      </table>
+    </div>
+    {% if v.flipped | length > 100 %}<p class="fine fine-sm">The first 100 of {{ v.flipped | length }}.</p>{% endif %}
+  </section>
+  {% endif %}
+
+  {% if v.security %}
+  <section aria-labelledby="security-title">
+    <h2 id="security-title" class="h3 section-title">Security suite</h2>
+    <div class="panel">
+      <p>{{ (v.security.critical_total or 0) - (v.security.critical_failed | length) }} of {{ v.security.critical_total or 0 }} critical cases passed.</p>
+      {% if v.security.critical_failed %}<p class="muted">Failed: <span class="mono">{{ v.security.critical_failed | join(", ") }}</span></p>{% endif %}
+      {% if v.security.unmeasured_critical %}<p class="muted">Not measured: <span class="mono">{{ v.security.unmeasured_critical | join(", ") }}</span></p>{% endif %}
+      {% if v.security.failures %}
+      <div class="table-scroll">
+        <table>
+          <thead><tr><th scope="col">Case</th><th scope="col">Category</th><th scope="col" class="num">Failed runs</th><th scope="col">Checks</th></tr></thead>
+          <tbody>{% for f in v.security.failures[:100] %}<tr><td class="mono">{{ f.case_id }}</td><td>{{ f.category }}{% if f.critical %} <span class="pill pill-block">Critical</span>{% endif %}</td><td class="num">{{ f.failed_runs }}/{{ f.runs }}</td><td>{{ f.checks | join(", ") }}</td></tr>{% endfor %}</tbody>
+        </table>
+      </div>
+      {% endif %}
+    </div>
+  </section>
+  {% endif %}
+
+  {% if v.hard_rules %}
+  <section aria-labelledby="rules-title">
+    <h2 id="rules-title" class="h3 section-title">Checks before the verdict</h2>
+    <ul class="panel plain-list">{% for h in v.hard_rules %}<li><span class="mono">{{ h.rule }}</span> · {{ h.outcome }}: {{ h.reason }}</li>{% endfor %}</ul>
+  </section>
+  {% endif %}
+
+  <section aria-labelledby="runs-title">
+    <h2 id="runs-title" class="h3 section-title">What was compared</h2>
+    <div class="table-scroll panel flush">
+      <table>
+        <thead><tr><th scope="col"></th><th scope="col">Version</th><th scope="col">Model</th><th scope="col">Git</th><th scope="col" class="num">Cost of this check</th></tr></thead>
+        <tbody>{% for s in v.sides %}<tr><th scope="row">{{ s.role }}</th><td class="mono">{{ s.version or "—" }}</td><td>{{ s.model or "—" }}</td><td class="mono">{{ (s.git_sha or "—")[:12] }}</td><td class="num">{{ s.cost }}{% if s.cached %} <span class="muted">(cached run)</span>{% endif %}</td></tr>{% endfor %}</tbody>
+      </table>
+    </div>
+    {% if v.runs %}
+    <div class="table-scroll panel flush">
+      <table>
+        <thead><tr><th scope="col">Run</th><th scope="col">Version</th><th scope="col">Status</th><th scope="col" class="num">Cases × repeats</th><th scope="col" class="num">Agent</th><th scope="col" class="num">Judge</th><th scope="col" class="num">Judge errors</th></tr></thead>
+        <tbody>{% for r in v.runs %}<tr><td class="mono">{{ r.run_id[:8] }}</td><td class="mono">{{ r.version or "—" }}</td><td>{{ r.status or "—" }}</td><td class="num">{{ r.cases if r.cases is not none else "?" }} × {{ r.repeats if r.repeats is not none else "?" }}</td><td class="num">{{ r.agent_cost }}</td><td class="num">{{ r.judge_cost }}</td><td class="num">{{ r.judge_errors }}</td></tr>{% endfor %}</tbody>
+      </table>
+    </div>
+    {% endif %}
+    <p class="provenance">Dataset <span class="mono">{{ (v.dataset_id or "—")[:12] }}</span> · judge <span class="mono">{{ v.judge_fingerprint or "—" }}</span> · {{ v.cases or "?" }} cases × {{ v.repeats or "?" }} repeats · {{ v.stats.resamples or "?" }} bootstrap resamples · decision <span class="mono">{{ d.decision_id }}</span></p>
+  </section>
+</section>
+{% endblock %}

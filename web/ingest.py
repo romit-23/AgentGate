@@ -14,6 +14,9 @@ In this order, so the cheap checks come first and nothing is read for nobody:
 4. Stored within `UploadLimits` (per hour, per day, newest 200 kept, a cap on the whole table),
    once per decision.
 
+From step 3 on, the repository's last attempt and its outcome are noted (`record_upload`), so the
+setup checklist can tell "the workflow sends results" from "a result was stored".
+
 The run link stored with a result is built from the token's repository and run id, never taken
 from the body, and a decision time in the future is clamped to now. Answers are short JSON
 with no detail about tokens or keys. The gate never waits on this: a failed upload only adds a
@@ -33,7 +36,7 @@ from pydantic import ValidationError
 from web.body import read_capped
 from web.oidc import ActionsTokenVerifier, OidcError
 from web.settings import WebSettings
-from web.store import GateResult, OpenStore, UploadLimits
+from web.store import GateResult, OpenStore, UploadLimits, UploadOutcome
 from web.upload import MAX_BYTES, Upload
 
 log = logging.getLogger(__name__)
@@ -79,6 +82,11 @@ def router(
             not_installed.clear()
         not_installed[repository_id] = time.monotonic() + REFUSAL_TTL_S
 
+    async def record(repository_id: int, outcome: UploadOutcome) -> None:
+        """For the setup checklist: this repository's workflow sends results (phase 4)."""
+        async with open_store() as store:
+            await store.record_upload(repository_id, outcome)
+
     @r.post(INGEST_PATH, include_in_schema=False)
     async def ingest(request: Request) -> JSONResponse:
         scheme, _, token = request.headers.get("authorization", "").partition(" ")
@@ -102,10 +110,12 @@ def router(
 
         body = await read_capped(request, MAX_BYTES)
         if body is None:
+            await record(repo.repository_id, "too_large")
             return _reply(413, error="the upload is over 2 MB")
         try:
             upload = Upload.model_validate_json(body)
         except ValidationError as e:
+            await record(repo.repository_id, "invalid")
             # Where and what, never the input: the client sees what to fix, the log stays clean.
             problems = [
                 {"loc": ".".join(str(p) for p in err["loc"]), "msg": err["msg"]}
@@ -137,6 +147,7 @@ def router(
             if repo.full_name != who.repository:  # renamed or transferred since installation
                 await store.rename_repo(repo.repository_id, who.repository)
             outcome = await store.save_result(result, limits)
+            await store.record_upload(repo.repository_id, outcome)
         decision = str(report.decision_id)
         if outcome == "duplicate":
             return _reply(200, status="duplicate", decision_id=decision)

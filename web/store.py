@@ -1,5 +1,11 @@
-"""The website's database: users and sessions (`AccountStore`, phase 2), and repositories and
-their uploaded gate results (`RepoStore`, phase 3). `PostgresStore` implements both.
+"""The website's database: users and sessions (`AccountStore`, phase 2), repositories and
+their uploaded gate results (`RepoStore`, phase 3), and what a signed-in user may see of them
+(`DashboardStore`, phase 4). `PostgresStore` implements all three.
+
+Isolation (phase 4): every `DashboardStore` read takes the session's hash and joins the
+repositories GitHub listed for that session at sign-in (`session_repos`), on the repository and
+its installation, while `sessions.access_until` hasn't passed. There's no read of a repository's
+results that skips that join, so a route can't forget the check.
 
 Serverless (Vercel): no pool and no state in the process. Each request that needs the database
 opens one connection (`PostgresStore.connect`) through Neon's pooled endpoint and closes it.
@@ -14,7 +20,7 @@ import secrets
 from collections.abc import AsyncIterator, Callable, Sequence
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any, Literal, Protocol
 from uuid import UUID
 
@@ -22,9 +28,15 @@ import psycopg
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
+from web.github import Grant
+
 # A user signed in on more devices than this loses the oldest sessions first. It bounds the
 # rows one GitHub account can create by signing in over and over.
 MAX_SESSIONS_PER_USER = 10
+
+# How long the repository list GitHub gives at sign-in is trusted. After that the dashboard
+# shows nothing until the user signs in again (the website keeps no GitHub token to re-ask).
+ACCESS_TTL = timedelta(hours=24)
 
 # `secrets.token_urlsafe(32)`: 43 characters of URL-safe base64.
 _TOKEN = re.compile(r"[A-Za-z0-9_-]{43}")
@@ -41,10 +53,12 @@ class User:
 
 @dataclass(frozen=True)
 class SignedIn:
-    """The user behind a valid session, and that session's CSRF token."""
+    """The user behind a valid session, that session's CSRF token, and until when the
+    repository list GitHub gave at sign-in is trusted (None: GitHub didn't give one)."""
 
     user: User
     csrf_token: str
+    access_until: datetime | None = None
 
 
 def new_token() -> str:
@@ -142,6 +156,7 @@ class UploadLimits:
 
 
 SaveOutcome = Literal["stored", "duplicate", "rate_limited", "full"]
+UploadOutcome = Literal["stored", "duplicate", "rate_limited", "full", "too_large", "invalid"]
 
 
 class RepoStore(Protocol):
@@ -180,8 +195,83 @@ class RepoStore(Protocol):
         repository's oldest results beyond `limits.kept_per_repo` are deleted."""
         ...
 
+    async def record_upload(self, repository_id: int, outcome: UploadOutcome) -> None:
+        """Note an upload attempt with a valid token, for the setup checklist."""
+        ...
 
-class WebStore(AccountStore, RepoStore, Protocol):
+
+# --- what a signed-in user sees (phase 4) ---------------------------------------------------
+
+
+@dataclass(frozen=True)
+class RepoCard:
+    """A repository the session may see, with a summary of its results."""
+
+    repository_id: int
+    full_name: str
+    private: bool
+    suspended: bool
+    results: int
+    latest_verdict: str | None
+    latest_at: datetime | None
+    last_upload_at: datetime | None
+    last_upload_outcome: str | None
+
+
+@dataclass(frozen=True)
+class HistoryRow:
+    """One decision in a repository's history: enough for the table and the trend charts."""
+
+    decision_id: UUID
+    pr_number: int
+    head_sha: str
+    verdict: str
+    decided_at: datetime
+    metrics: list[dict[str, Any]]  # the report's verdict.metrics, as uploaded
+    candidate_cost_usd: float | None
+
+
+@dataclass(frozen=True)
+class StoredDecision:
+    """One decision with its whole report, and the compared runs without their case rows."""
+
+    decision_id: UUID
+    pr_number: int
+    head_sha: str
+    base_sha: str | None
+    verdict: str
+    decided_at: datetime
+    received_at: datetime
+    run_id: str | None  # the workflow run, from the upload's OIDC token
+    report: dict[str, Any]
+    runs: list[dict[str, Any]]
+
+
+class DashboardStore(Protocol):
+    async def save_access(self, id_hash: bytes, grants: Sequence[Grant] | None) -> None:
+        """Replace the session's repository list. `grants=None` (GitHub didn't answer) leaves
+        it empty and marks it as never checked."""
+        ...
+
+    async def visible_repos(self, id_hash: bytes) -> list[RepoCard]: ...
+
+    async def visible_repo(self, id_hash: bytes, full_name: str) -> RepoCard | None:
+        """The repository by name (case-insensitive), or None when it doesn't exist or this
+        session may not see it: the two look the same."""
+        ...
+
+    async def history(
+        self, id_hash: bytes, repository_id: int, limit: int, offset: int
+    ) -> list[HistoryRow]:
+        """Newest first. Empty when the session may not see the repository."""
+        ...
+
+    async def decision(
+        self, id_hash: bytes, repository_id: int, decision_id: UUID
+    ) -> StoredDecision | None: ...
+
+
+class WebStore(AccountStore, RepoStore, DashboardStore, Protocol):
     """The whole website database, as the routes see it."""
 
 
@@ -242,7 +332,8 @@ class PostgresStore:
     async def signed_in(self, id_hash: bytes) -> SignedIn | None:
         cur = await self.conn.execute(
             """
-            SELECT u.id, u.github_id, u.login, u.avatar_url, u.created_at, s.csrf_token
+            SELECT u.id, u.github_id, u.login, u.avatar_url, u.created_at, s.csrf_token,
+                   s.access_until
               FROM sessions s JOIN users u ON u.id = s.user_id
              WHERE s.id_hash = %s AND s.expires_at > now()
             """,
@@ -252,7 +343,8 @@ class PostgresStore:
         if row is None:
             return None
         csrf = str(row.pop("csrf_token"))
-        return SignedIn(User(**row), csrf)  # type: ignore[arg-type]
+        until = row.pop("access_until")
+        return SignedIn(User(**row), csrf, until)  # type: ignore[arg-type]
 
     async def delete_session(self, id_hash: bytes) -> None:
         await self.conn.execute("DELETE FROM sessions WHERE id_hash = %s", (id_hash,))
@@ -420,3 +512,104 @@ class PostgresStore:
                 (rid, rid, limits.kept_per_repo),
             )
         return "stored"
+
+    async def record_upload(self, repository_id: int, outcome: UploadOutcome) -> None:
+        await self.conn.execute(
+            "UPDATE repos SET last_upload_at = now(), last_upload_outcome = %s "
+            "WHERE repository_id = %s",
+            (outcome, repository_id),
+        )
+
+    # --- what a signed-in user sees (phase 4) -----------------------------------------------
+
+    async def save_access(self, id_hash: bytes, grants: Sequence[Grant] | None) -> None:
+        async with self.conn.transaction():
+            await self.conn.execute("DELETE FROM session_repos WHERE id_hash = %s", (id_hash,))
+            await self.conn.execute(
+                "UPDATE sessions SET access_until = "
+                "CASE WHEN %s THEN now() + make_interval(secs => %s) END WHERE id_hash = %s",
+                (grants is not None, ACCESS_TTL.total_seconds(), id_hash),
+            )
+            if grants:
+                async with self.conn.cursor() as c:
+                    await c.executemany(
+                        "INSERT INTO session_repos (id_hash, repository_id, installation_id) "
+                        "VALUES (%s, %s, %s) ON CONFLICT DO NOTHING",
+                        [(id_hash, g.repository_id, g.installation_id) for g in grants],
+                    )
+
+    async def _cards(self, id_hash: bytes, where: str, args: tuple[object, ...]) -> list[RepoCard]:
+        cur = await self.conn.execute(
+            f"""
+            SELECT r.repository_id, r.full_name, r.private, i.suspended,
+                   r.last_upload_at, r.last_upload_outcome,
+                   (SELECT count(*) FROM gate_results g
+                     WHERE g.repository_id = r.repository_id) AS results,
+                   latest.verdict AS latest_verdict, latest.decided_at AS latest_at
+              {_VISIBLE}
+              LEFT JOIN LATERAL (
+                   SELECT g.verdict, g.decided_at FROM gate_results g
+                    WHERE g.repository_id = r.repository_id
+                    ORDER BY g.decided_at DESC, g.decision_id LIMIT 1) latest ON true
+             WHERE s.id_hash = %s {where}
+             ORDER BY latest.decided_at DESC NULLS LAST, lower(r.full_name), r.created_at DESC
+            """,  # noqa: S608 (only fixed SQL fragments are formatted in)
+            (id_hash, *args),
+        )
+        return [RepoCard(**row) for row in await cur.fetchall()]  # type: ignore[arg-type]
+
+    async def visible_repos(self, id_hash: bytes) -> list[RepoCard]:
+        return await self._cards(id_hash, "", ())
+
+    async def visible_repo(self, id_hash: bytes, full_name: str) -> RepoCard | None:
+        cards = await self._cards(id_hash, "AND lower(r.full_name) = lower(%s)", (full_name,))
+        return cards[0] if cards else None
+
+    async def history(
+        self, id_hash: bytes, repository_id: int, limit: int, offset: int
+    ) -> list[HistoryRow]:
+        cur = await self.conn.execute(
+            f"""
+            SELECT g.decision_id, g.pr_number, g.head_sha, g.verdict, g.decided_at,
+                   COALESCE(g.report #> '{{verdict,metrics}}', '[]'::jsonb) AS metrics,
+                   (g.report #>> '{{candidate,cost_usd}}')::float8 AS candidate_cost_usd
+              {_VISIBLE}
+              JOIN gate_results g ON g.repository_id = r.repository_id
+             WHERE s.id_hash = %s AND r.repository_id = %s
+             ORDER BY g.decided_at DESC, g.decision_id
+             LIMIT %s OFFSET %s
+            """,  # noqa: S608 (a fixed SQL fragment)
+            (id_hash, repository_id, limit, offset),
+        )
+        return [HistoryRow(**row) for row in await cur.fetchall()]  # type: ignore[arg-type]
+
+    async def decision(
+        self, id_hash: bytes, repository_id: int, decision_id: UUID
+    ) -> StoredDecision | None:
+        # The runs without their case rows: the page shows each run's header only.
+        cur = await self.conn.execute(
+            f"""
+            SELECT g.decision_id, g.pr_number, g.head_sha, g.base_sha, g.verdict, g.decided_at,
+                   g.received_at, g.run_id, g.report,
+                   jsonb_path_query_array(g.runs, '$[*].run') AS runs
+              {_VISIBLE}
+              JOIN gate_results g ON g.repository_id = r.repository_id
+             WHERE s.id_hash = %s AND r.repository_id = %s AND g.decision_id = %s
+            """,  # noqa: S608 (a fixed SQL fragment)
+            (id_hash, repository_id, decision_id),
+        )
+        row = await cur.fetchone()
+        return None if row is None else StoredDecision(**row)  # type: ignore[arg-type]
+
+
+# The repositories a session may see: listed for it at sign-in, on the same installation as
+# now, while the session and its list are both current (`access_until` NULL never passes).
+# Every dashboard read starts here.
+_VISIBLE = """
+              FROM sessions s
+              JOIN session_repos sr ON sr.id_hash = s.id_hash
+                                   AND s.expires_at > now() AND s.access_until > now()
+              JOIN repos r ON r.repository_id = sr.repository_id
+                          AND r.installation_id = sr.installation_id
+              JOIN installations i ON i.installation_id = r.installation_id
+"""

@@ -3,19 +3,45 @@
 <section class="wrap app-page">
   <p class="eyebrow">Dashboard</p>
   <h1 class="h2">Your repositories</h1>
+  {% if not setup.fresh %}
+  <div class="panel notice-panel" role="status">
+    <h2 class="h3">Refresh your repository list</h2>
+    <p class="muted">AgentGate keeps no GitHub token. It asks GitHub which repositories you can see when you sign in, and trusts that list for a day. {% if user %}Sign in again to refresh it.{% endif %}</p>
+    <div class="cta-row"><a class="btn btn-primary" href="{{ signin_url }}">Refresh from GitHub</a></div>
+  </div>
+  {% elif repos %}
+  <ul class="repo-list" aria-label="Repositories">
+    {% for r in repos %}
+    {% set c = r.card %}
+    <li class="repo-row">
+      <div class="repo-name">
+        {% if r.path %}<a class="strong" href="{{ r.path }}">{{ c.full_name }}</a>{% else %}<span class="strong">{{ c.full_name }}</span>{% endif %}
+        <span class="pill pill-none">{{ "Private" if c.private else "Public" }}</span>
+        {% if c.suspended %}<span class="pill pill-warn">App suspended</span>{% endif %}
+      </div>
+      <div class="repo-meta muted">
+        {% if c.latest_verdict %}
+        <span class="pill pill-{{ c.latest_verdict if c.latest_verdict in ('pass', 'warn', 'block') else 'none' }}">{{ ch.verdict_word(c.latest_verdict) }}</span>
+        <span>{{ c.results }} result{{ "" if c.results == 1 else "s" }} · latest {{ ch.when(c.latest_at) }}</span>
+        {% else %}
+        <span>No results yet</span>{% if not setup.complete %} · <a href="/app/setup">Finish setup</a>{% endif %}
+        {% endif %}
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+  <p class="fine fine-sm">Repositories you can access on GitHub that have the AgentGate App installed, as GitHub listed them when you signed in. Installed it somewhere new? <a href="{{ signin_url }}">Refresh from GitHub</a>.</p>
+  {% else %}
   <div class="panel empty">
     <h2 class="h3">No repositories yet</h2>
-    <p class="muted">Each pull request's verdict will show here, with its history. The action can't upload results yet: that's the next release. Until then the PR comment and the check work exactly as they do today.</p>
-    <ol class="checklist">
-      <li class="done"><span class="tick" aria-hidden="true">✓</span> Signed in as <strong>{{ user.login }}</strong></li>
-      <li><span class="tick" aria-hidden="true">2</span> Install the AgentGate GitHub App on a repository</li>
-      <li><span class="tick" aria-hidden="true">3</span> Add the workflow, then open a pull request that changes your agent</li>
-    </ol>
+    <p class="muted">Each pull request's verdict will show here, with its history. Install the AgentGate GitHub App on a repository, then sign in again so GitHub lists it.</p>
+    {% include "_checklist.html" %}
     <div class="cta-row">
       {% if install_url %}<a class="btn btn-primary" href="{{ install_url }}">Install on a repository</a>{% endif %}
-      <a class="btn btn-ghost" href="{{ links.setup }}">Setup guide</a>
+      <a class="btn btn-ghost" href="/app/setup">Setup steps</a>
       <a class="btn btn-ghost" href="{{ demo_url }}">See the demo dashboard</a>
     </div>
   </div>
+  {% endif %}
 </section>
 {% endblock %}
