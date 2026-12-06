@@ -50,7 +50,7 @@ jobs:
       DATABASE_URL: ${{ secrets.AGENTGATE_DATABASE_URL || 'postgresql://agentgate:agentgate@localhost:5432/agentgate' }}
       OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
     steps:
-      - uses: romit-23/agentgate-action@v0.1.0
+      - uses: romit-23/agentgate-action@v0.2.0
         with:
           paths: my_agent/ prompts/   # what counts as "the agent"
 ```
