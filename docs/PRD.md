@@ -468,7 +468,7 @@ Decided in [ADR 0014](decisions/0014-hosted-website.md); built from [the plan](p
 
 - **Homepage** with the 2-minute demo video (captions, poster), how it works, the real PR #7, measured proof numbers, the one-command demo and the setup snippet. **Sign in** and **Create free account** buttons.
 - **Accounts:** "Continue with GitHub" through a GitHub App (Metadata: read only). No passwords, no billing.
-- **Each user's dashboard:** their repositories, then each repository's version history and run detail, reusing the existing dashboard templates scoped to one repository. Access mirrors GitHub's (D4).
+- **Each user's dashboard:** their repositories, then each repository's version history and run detail, scoped to one repository (the website's own templates, since `web/` can't import the gate). Access mirrors GitHub's as listed at sign-in, for 24 hours (D4, ADR 0014).
 - **Upload:** the action posts each gate result to the site with the GitHub Actions OIDC token, opt-in via a `dashboard-url` input. Only scores, latency and cost; never prompts or answers. A failed upload never changes the verdict.
 - **Cost: $0.** Cloudflare Pages (static), Vercel Hobby (app, non-commercial), Neon free.
 - Phases: 0 decisions and docs, 1 public site, 2 accounts, 3 repositories and ingest, 4 per-repository dashboards, 5 hardening and launch.
