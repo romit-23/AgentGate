@@ -15,7 +15,8 @@ its `app/` package is the gate's dashboard. The folder holds only what the websi
   address, so the rate limits can trust it.
 
 Nothing secret goes in: the database URL and the App's secrets are set in the Vercel project's
-environment. `.vercel/`, the project link that `vercel link` writes, survives a rebuild.
+environment, and `.vercelignore` keeps any `.env*` file out of an upload. `.vercel/`, the
+project link that `vercel link` writes, survives a rebuild.
 """
 
 from __future__ import annotations
@@ -130,6 +131,8 @@ def build(out: Path) -> list[Path]:
     (out / "index.py").write_text(ENTRY)
     (out / "pyproject.toml").write_text(pyproject(locked_versions(ROOT / "uv.lock")))
     (out / ".python-version").write_text("3.12\n")
+    # Never upload an env file (`vercel link` writes `.env.local` with a token) or the marker.
+    (out / ".vercelignore").write_text(f".env*\n{MARKER}\n")
     (out / MARKER).write_text("Built by web/tools/vercel.py; rebuilding empties this folder.\n")
     return sorted(
         p.relative_to(out)

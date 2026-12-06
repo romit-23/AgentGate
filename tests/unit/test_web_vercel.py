@@ -36,12 +36,14 @@ def test_the_folder_holds_the_app_and_nothing_else(bundle: Path) -> None:
     assert set(f.split("/")[0] for f in files) == {
         ".agentgate-web-bundle",
         ".python-version",
+        ".vercelignore",
         "app",
         "index.py",
         "pyproject.toml",
         "web",
     }
     assert {f for f in files if f.startswith("app/")} == {"app/__init__.py", "app/headers.py"}
+    assert ".env*" in (bundle / ".vercelignore").read_text().splitlines()
 
 
 def test_dependencies_are_pinned_to_uv_lock(bundle: Path) -> None:
