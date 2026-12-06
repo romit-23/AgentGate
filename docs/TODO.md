@@ -93,3 +93,11 @@ Resolved in M4: git refs are scored through worktrees (`--baseline/--candidate`)
 - **Cloudflare doesn't fit the app as built.** Containers aren't on the Workers Free plan (they need Workers Paid, $5/month). Python Workers run on Pyodide with a small bundle limit, and `app.main` imports the whole agent stack (LangGraph, LiteLLM) even in dashboard-only mode. Not tried, judged from Cloudflare's docs.
 - ~~**A static snapshot would fit Cloudflare Pages for free.**~~ Done: `make site` (`app/export_site.py`, docs/deploy.md). It's a repo tool, not an `agentgate` command, because the dashboard's templates aren't in the `agentgate-ci` wheel. Deployed 2026-12-05 to https://agentgate-dashboard.pages.dev (Cloudflare Pages project `agentgate-dashboard`, direct upload) from the local database. Still to do (owner): re-export from the CI Neon database so the snapshot includes the PR #7 and PR #21 runs, and upload it as a new deployment. The Fly deploy stays the live option once runs resume.
 - **Optional:** a workflow that re-exports and publishes the snapshot to GitHub Pages after each gate run (it would need the read-only database URL as a secret).
+
+## Hosted website (ADR 0014, 2026-12-06)
+
+- **Building, not deferred:** the website is now planned work (docs/plans/2026-12-05-hosted-website.md, phases 0–5). The items below are what the $0 hosting decision leaves out.
+- **Custom domain.** Free subdomains (`*.pages.dev`, `*.vercel.app`) for now. A domain is about $10/year; switching is `WEB_SITE_URL` / `WEB_APP_URL` plus the GitHub App's URLs.
+- **Vercel Hobby is non-commercial only.** If AgentGate is ever charged for, the app needs Vercel Pro or another host (the Fly image still works).
+- **Free-tier limits were checked from third-party summaries** that disagree in places. Re-check Vercel, Neon and Cloudflare Pages limits on their official pages when the projects are created, and note the numbers in docs/deploy.md.
+- **Per-repository upload tokens** as an alternative to OIDC, for CI systems other than GitHub Actions.

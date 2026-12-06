@@ -1,0 +1,267 @@
+{% extends "base.html" %}
+{% block head %}
+  <script type="application/ld+json">{{ {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "AgentGate",
+    "applicationCategory": "DeveloperApplication",
+    "operatingSystem": "Linux, macOS, Windows",
+    "description": page.description,
+    "url": site_url + "/",
+    "license": "https://opensource.org/licenses/MIT",
+    "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}
+  }|tojson }}</script>
+{% endblock %}
+{% block content %}
+{% set tsa = c.PR7_ROWS[0] %}
+<section class="hero">
+  <div class="hero-light" data-intro="light" aria-hidden="true"></div>
+  <div class="hero-grid" data-intro="grid" aria-hidden="true"></div>
+  <svg class="hero-grain" aria-hidden="true" focusable="false"><filter id="grain"><feTurbulence type="fractalNoise" baseFrequency=".85" numOctaves="2" stitchTiles="stitch"/></filter><rect width="100%" height="100%" filter="url(#grain)"/></svg>
+
+  <div class="wrap hero-inner">
+    <div class="hero-copy">
+      <p class="eyebrow" data-intro="rise">Release gate for LLM agents</p>
+      <h1 class="hero-title"><span class="w"><span data-intro="word">Stop</span></span> <span class="w"><span data-intro="word">shipping</span></span> <span class="w"><span data-intro="word">worse</span></span> <span class="w"><span data-intro="word">AI</span></span> <span class="w"><span data-intro="word">agents<span class="accent">.</span></span></span></h1>
+      <p class="lede">AgentGate tests every pull request that changes your agent, old version against new, several times each, and blocks the merge when quality, safety, cost or speed get worse.</p>
+      <div class="cta-row" data-intro="rise">
+        <a class="btn btn-primary" href="/signup">Create free account</a>
+        <a class="btn btn-ghost" href="#video"><svg class="icon-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3v18l15-9z"/></svg>Watch the 2-minute demo</a>
+      </div>
+      <p class="hero-note" data-intro="rise">Free and open source. Runs in GitHub Actions, on your own model key.</p>
+    </div>
+
+    <figure class="check" data-intro="card" data-card aria-labelledby="check-title">
+      <div class="check-head">
+        <div class="check-id">
+          <svg class="check-shield" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5l-8-3Z"/></svg>
+          <div>
+            <div class="check-title" id="check-title">AgentGate check</div>
+            <div class="check-sub mono">PR #7 · weaken the system prompt</div>
+          </div>
+        </div>
+        <div class="pills">
+          <span class="bloom" data-bloom aria-hidden="true"></span>
+          <span class="pill pill-none" data-pill="run" aria-hidden="true">RUNNING</span>
+          <span class="pill pill-block" data-pill="block">BLOCKED</span>
+          <span class="pill pill-pass" data-pill="pass" aria-hidden="true">PASSED</span>
+        </div>
+      </div>
+      <div class="check-bars mono" aria-hidden="true">
+        <div class="bar-row"><span class="bar-label">baseline {{ c.PR7.baseline_sha }}</span><span class="bar-track"><span class="bar-fill" data-bar></span></span><span class="bar-count" data-runs>150 runs</span></div>
+        <div class="bar-row"><span class="bar-label">candidate {{ c.PR7.blocked_sha }}</span><span class="bar-track"><span class="bar-fill" data-bar></span></span><span class="bar-count" data-runs>150 runs</span></div>
+      </div>
+      <dl class="check-metrics mono">
+        {% for row in c.PR7_ROWS[1:3] %}
+        <div class="mrow" data-mrow><dt>{{ row.metric }}</dt><dd class="num">{{ row.delta_text }}</dd><dd>{{ row.verdict }}</dd></div>
+        {% endfor %}
+        <div class="mrow" data-mrow><dt>security (critical)</dt><dd class="num">20/20</dd><dd>pass</dd></div>
+        <div class="mrow mrow-hot" data-mrow data-tsa><dt>{{ tsa.metric }}</dt><dd class="num" data-tsa-v>{{ tsa.delta_text }}</dd><dd data-tsa-verdict>{{ tsa.verdict }}</dd></div>
+      </dl>
+      <figcaption class="check-foot">
+        <span class="foot-lines">
+          <span class="foot foot-1" data-foot="1">95% CI <span class="mono strong">{{ tsa.ci_text }}</span>: merge blocked</span>
+          <span class="foot foot-2" data-foot="2" aria-hidden="true">Fix pushed <span class="mono strong">{{ c.PR7.fixed_sha }}</span>: same comment, now green</span>
+        </span>
+        <button type="button" class="btn-mini" data-replay hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.4-5.7M4 4v4h4"/></svg>Replay</button>
+      </figcaption>
+    </figure>
+  </div>
+
+  <ul class="wrap spec mono" data-intro="rise" aria-label="What each check runs">
+    <li>50 golden cases</li><li>25 security attacks</li><li>3 runs each</li><li>paired bootstrap, 95% CI</li><li>one PR comment</li>
+  </ul>
+</section>
+
+<section id="video" class="wrap video-section" aria-labelledby="video-title">
+  <h2 id="video-title" class="sr-only">The 2-minute demo</h2>
+  <div class="video-frame" data-video>
+    <video controls preload="metadata" playsinline poster="/static/img/poster.webp" width="1920" height="1080">
+      {# HLS first: Safari needs byte-range requests for an mp4, and Cloudflare Pages doesn't serve them. #}
+      <source src="/static/media/hls/agentgate-demo.m3u8" type="application/vnd.apple.mpegurl">
+      <source src="/static/media/agentgate-demo.mp4" type="video/mp4">
+      <track kind="captions" src="/static/media/agentgate-demo.en.vtt" srclang="en" label="English" default>
+      <p>Your browser can't play this video. <a href="/static/media/agentgate-demo.mp4">Download it</a> (8 MB).</p>
+    </video>
+  </div>
+  <div class="video-meta mono"><span>2:09 · voiceover</span><span>English captions</span><span>Plays only when you press play</span></div>
+  <details class="transcript">
+    <summary>Read the transcript</summary>
+    {% for para in transcript %}<p>{{ para }}</p>
+    {% endfor %}
+  </details>
+</section>
+
+<section id="how" class="band" aria-labelledby="how-title">
+  <div class="wrap section">
+    <p class="eyebrow" data-rise>01 · How it works</p>
+    <h2 id="how-title" class="h2" data-rise>Three steps on every pull request that touches your agent.</h2>
+    <div class="steps" data-steps>
+      <div class="steps-line" aria-hidden="true"><span data-line></span></div>
+      <ol class="steps-list">
+        <li class="step" data-step><span class="node mono" data-node aria-hidden="true">01</span>
+          <h3>The same test for both versions</h3>
+          <p>Your current agent and the changed one answer the same questions and face the same attacks, several times each.</p></li>
+        <li class="step" data-step><span class="node mono" data-node aria-hidden="true">02</span>
+          <h3>A fair comparison</h3>
+          <p>Scores are paired case by case and a bootstrap gives a 95% interval, so run-to-run noise doesn't count as a regression.</p></li>
+        <li class="step" data-step><span class="node mono" data-node aria-hidden="true">03</span>
+          <h3>One clear verdict</h3>
+          <p>Pass, warn or block, as a GitHub check and one PR comment that updates itself, with the cases that got worse.</p></li>
+      </ol>
+    </div>
+  </div>
+</section>
+
+<section id="pr" class="band band-alt" aria-labelledby="pr-title">
+  <div class="wrap section">
+    <p class="eyebrow" data-rise>02 · A real pull request</p>
+    <h2 id="pr-title" class="h2" data-rise>It caught a broken prompt, then let the fix through.</h2>
+    <p class="sub" data-rise>PR #7 told the agent its tools were optional. The answers still looked fine. The way it used its tools didn't.</p>
+    <div class="ci-card" data-ci>
+      <div class="ci-scroll">
+        <table class="ci mono">
+          <caption class="sr-only">PR #7, commit {{ c.PR7.blocked_sha }} against {{ c.PR7.baseline_sha }}: four quality metrics with their change and 95% confidence interval.</caption>
+          <thead><tr><th scope="col">Metric</th><th scope="col">Base → cand</th><th scope="col" class="num">Δ</th><th scope="col">95% CI</th><th scope="col" class="ci-plot-col"><span class="sr-only">Interval plot</span></th><th scope="col" class="num">Verdict</th></tr></thead>
+          <tbody>
+          {% for row in c.PR7_ROWS %}
+            <tr data-cirow{% if row.verdict == "block" %} class="hot" data-hot{% endif %}>
+              <th scope="row" data-hot-text>{{ row.metric }}</th>
+              <td class="muted">{{ row.baseline }} → {{ row.candidate }}</td>
+              <td class="num" data-hot-text>{{ row.delta_text }}</td>
+              <td class="muted">{{ row.ci_text }}</td>
+              <td class="ci-plot-col"><svg class="ci-plot" aria-hidden="true" focusable="false">
+                <line class="ci-zero" x1="{{ c.ci_pct(0) }}%" x2="{{ c.ci_pct(0) }}%" y1="0" y2="100%"/>
+                <line class="ci-thr" x1="{{ c.ci_pct(c.THRESHOLD) }}%" x2="{{ c.ci_pct(c.THRESHOLD) }}%" y1="0" y2="100%"/>
+                <rect class="ci-wh" x="{{ row.x }}%" y="10" width="{{ row.width }}%" height="2" rx="1"/>
+                <circle class="ci-dot" cx="{{ row.dot }}%" cy="11" r="5"/>
+              </svg></td>
+              <td class="num verdict" data-hot-text>{{ row.verdict }}</td>
+            </tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <div class="ci-legend">
+        <span class="key"><span class="key-zero" aria-hidden="true"></span>no change</span>
+        <span class="key"><span class="key-thr" aria-hidden="true"></span>{{ c.signed(c.THRESHOLD) }} threshold</span>
+        <span>Blocks when the drop is past the threshold and the whole interval is below zero.</span>
+        <a class="ci-link" href="{{ links.pr7 }}">Open PR #7 on GitHub</a>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="proof" class="band" aria-labelledby="proof-title">
+  <div class="wrap section" data-proof>
+    <p class="eyebrow" data-rise>03 · Tested before trusting it</p>
+    <h2 id="proof-title" class="h2" data-rise>We measured the gate itself.</h2>
+    <div class="proof">
+      <div class="stat">
+        <p class="stat-num">{{ c.PROOF.aa_blocked }} <span class="of">of</span> {{ c.PROOF.aa_trials }}</p>
+        <p class="stat-label">false alarms</p>
+        <div class="squares" aria-hidden="true">{% for _ in range(c.PROOF.aa_trials) %}<span class="sq sq-pass" data-sq="aa"></span>{% endfor %}</div>
+        <p class="stat-text">An unchanged agent, checked against itself {{ c.PROOF.aa_trials }} times. Every trial passed.</p>
+      </div>
+      <div class="stat">
+        <p class="stat-num"><span data-n-pl>{{ c.PROOF.planted_caught }}</span> <span class="of">of</span> {{ c.PROOF.planted_total }}</p>
+        <p class="stat-label">broken versions caught</p>
+        <div class="squares" aria-hidden="true">{% for _ in range(c.PROOF.planted_total) %}<span class="sq sq-block" data-sq="pl"></span>{% endfor %}</div>
+        <p class="stat-text">Bugs planted on purpose, each predicted before the run. All blocked.</p>
+      </div>
+      <div class="stat">
+        <p class="stat-num">≈ $2</p>
+        <p class="stat-label">API cost per check</p>
+        <div class="squares" aria-hidden="true"><span class="cost-line" data-cost></span></div>
+        <p class="stat-text">Paid to your model provider, on your own key. AgentGate itself is free.</p>
+      </div>
+    </div>
+    <p class="fine" data-rise>Small samples, shown with their 95% bounds in <a href="{{ links.results }}">RESULTS.md</a>, because "0 of 10" is not "0%".</p>
+  </div>
+</section>
+
+<section class="band band-alt" aria-label="Try it and set it up">
+  <div class="wrap section split">
+    <div id="try" class="split-col">
+      <p class="eyebrow" data-rise>04 · Try it in one minute</p>
+      <h2 class="h3" data-rise>No key, no setup.</h2>
+      <p class="sub sub-sm" data-rise>Replays five recorded gate runs on your machine, with no model calls.</p>
+      <div class="term mono" data-term>
+        <div class="term-bar"><span class="dots" aria-hidden="true"><span></span><span></span><span></span></span><button type="button" class="btn-mini" data-copy="#demo-cmd" hidden>Copy command</button></div>
+        <div class="term-body">
+          <p class="term-line"><span class="prompt" aria-hidden="true">$ </span><code id="demo-cmd" data-cmd>{{ c.DEMO_COMMAND }}</code><span class="caret" aria-hidden="true"></span></p>
+          <p class="term-out" data-out>Recorded runs, replayed with no model calls.</p>
+          {% for name, label, kind in c.DEMO_SCENARIOS %}
+          <p class="term-row" data-out><span class="faint">{{ loop.index }}</span><span>{{ name }}</span><span class="v-{{ kind }}">{{ label }}</span></p>
+          {% endfor %}
+        </div>
+      </div>
+      <p class="fine fine-sm">Condensed. The real output prints each run's full report.</p>
+    </div>
+    <div id="setup" class="split-col split-wide">
+      <p class="eyebrow" data-rise>05 · Set it up</p>
+      <h2 class="h3" data-rise>One workflow file.</h2>
+      <p class="sub sub-sm" data-rise>{% if accounts_live %}The two highlighted lines send results to your dashboard.{% else %}Add it to <span class="mono">.github/workflows/</span> and open a pull request.{% endif %}</p>
+      <div class="code">
+        <div class="code-bar"><span class="mono">.github/workflows/agentgate.yml</span><button type="button" class="btn-mini" data-copy="#setup-yaml" hidden>Copy</button></div>
+        <pre class="code-body" id="setup-yaml">{% for line, upload in c.SETUP_YAML %}{% if accounts_live or not upload %}<span class="yl{% if upload %} yl-hi{% endif %}" data-yl>{{ line }}</span>
+{% endif %}{% endfor %}</pre>
+      </div>
+      <p class="fine fine-sm">Shortened. The full file adds a Postgres service that caches baselines. <a href="{{ links.setup }}">Setup guide</a></p>
+    </div>
+  </div>
+</section>
+
+<section id="what" class="band" aria-labelledby="what-title">
+  <div class="wrap section">
+    <p class="eyebrow" data-rise>06 · What we store</p>
+    <h2 id="what-title" class="h2" data-rise>Your numbers come to us. Your prompts never do.</h2>
+    {% if not accounts_live %}<p class="sub" data-rise>Accounts open soon. When they do, the action will upload only what's on the left.</p>{% endif %}
+    <div class="store">
+      <div>
+        <h3 class="store-head mono">Uploaded after each gate run</h3>
+        <ul class="store-list">
+          <li data-rise><svg class="ic ic-yes" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4.5 4.5L19 7"/></svg>Scores per test case</li>
+          <li data-rise><svg class="ic ic-yes" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4.5 4.5L19 7"/></svg>Latency and cost per run</li>
+          <li data-rise><svg class="ic ic-yes" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4.5 4.5L19 7"/></svg>The verdict, commit SHAs and version ids</li>
+        </ul>
+      </div>
+      <div>
+        <h3 class="store-head mono">Never leaves your CI</h3>
+        <ul class="store-list">
+          <li data-rise><svg class="ic ic-no" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>Your prompts and test questions</li>
+          <li data-rise><svg class="ic ic-no" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>Your agent's answers and retrieved documents</li>
+          <li data-rise><svg class="ic ic-no" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>Your model API key</li>
+        </ul>
+      </div>
+    </div>
+    <p class="sub" data-rise>You don't need an account at all: the PR comment and check work without one. The website adds history across pull requests.</p>
+  </div>
+</section>
+
+<section id="faq" class="band band-alt" aria-labelledby="faq-title">
+  <div class="wrap wrap-narrow section">
+    <h2 id="faq-title" class="h2" data-rise>Questions</h2>
+    <div class="faq">
+      {% for q, a in c.FAQ %}
+      <details{% if loop.first %} open{% endif %}>
+        <summary>{{ q }}<svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
+        <p>{{ a }}</p>
+      </details>
+      {% endfor %}
+    </div>
+  </div>
+</section>
+
+<section class="final" data-final aria-labelledby="final-title">
+  <div class="final-light" data-final-light aria-hidden="true"></div>
+  <div class="wrap final-inner">
+    <h2 id="final-title" class="final-title" data-rise>Gate your next pull request.</h2>
+    <p class="sub sub-center" data-rise>Add one workflow file today. Sign in with GitHub when accounts open, and see every verdict in one place.</p>
+    <div class="cta-row cta-center" data-rise>
+      <a class="btn btn-primary" href="/signup">Create free account</a>
+      <a class="btn btn-ghost" href="{{ demo_url }}">Open the demo dashboard</a>
+    </div>
+  </div>
+</section>
+{% endblock %}

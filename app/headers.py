@@ -31,14 +31,16 @@ HEADERS = {
 class SecurityHeaders:
     """Pure ASGI middleware (no BaseHTTPMiddleware: it would buffer streaming responses)."""
 
-    def __init__(self, app: ASGIApp) -> None:
+    def __init__(self, app: ASGIApp, csp: str = CSP, docs_csp: str = DOCS_CSP) -> None:
         self.app = app
+        self.csp = csp
+        self.docs_csp = docs_csp
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
-        csp = DOCS_CSP if scope.get("path") in DOCS_PATHS else CSP
+        csp = self.docs_csp if scope.get("path") in DOCS_PATHS else self.csp
 
         async def send_with_headers(message: Message) -> None:
             if message["type"] == "http.response.start":

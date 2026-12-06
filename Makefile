@@ -1,5 +1,5 @@
 # Local tools talk to the compose DB on host port 5433 (see docker-compose.yml).
-.PHONY: install test test-integration test-live lint fmt up down migrate ingest eval eval-security validate-datasets gate judge-label judge-validate load coverage site
+.PHONY: install test test-integration test-live lint fmt up down migrate ingest eval eval-security validate-datasets gate judge-label judge-validate load coverage site web web-site web-captions web-hls
 
 install:
 	uv sync
@@ -16,7 +16,7 @@ test-live:
 lint:
 	uv run ruff check .
 	uv run ruff format --check .
-	uv run mypy agentgate agents app tests
+	uv run mypy agentgate agents app web tests
 
 fmt:
 	uv run ruff check --fix .
@@ -61,6 +61,26 @@ load:
 # Static snapshot of the dashboard for a free static host (docs/deploy.md). Reads DATABASE_URL only.
 site:
 	uv run python -m app.export_site --out site --base-path "$(or $(BASE_PATH),/)"
+
+# The public website (ADR 0014), served locally with live templates.
+web:
+	uv run uvicorn web.app:app --port 8001 --reload
+
+# The website as static files for Cloudflare Pages (docs/deploy.md). Needs WEB_SITE_URL; with
+# DEMO=site (a dashboard snapshot made with `make site BASE_PATH=/demo`) it serves it at /demo/.
+web-site:
+	uv run python -m web.export --out web-site $(if $(DEMO),--demo $(DEMO))
+
+# The demo video as HLS segments (no re-encode), for Safari: Cloudflare Pages has no range requests.
+web-hls:
+	rm -rf web/static/media/hls && mkdir -p web/static/media/hls
+	ffmpeg -v error -i web/static/media/agentgate-demo.mp4 -c copy -f hls -hls_time 8 \
+		-hls_playlist_type vod -hls_segment_filename 'web/static/media/hls/seg-%03d.ts' \
+		web/static/media/hls/agentgate-demo.m3u8
+
+# Rewrite the demo video's captions from its voiceover timings.
+web-captions:
+	uv run python -m web.tools.captions
 
 coverage:
 	uv run pytest --cov=agentgate/stats --cov=agentgate/gate --cov=agentgate/scorers --cov-report=term-missing

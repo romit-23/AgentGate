@@ -85,6 +85,30 @@ or drag the `site/` folder into a new Pages project in the Cloudflare dashboard.
 
 **How it differs from the live app:** the version history is split into files of 20 (`versions/2.html`, ...) with plain links instead of HTMX paging. The read API becomes files (`api/versions.json`, `api/runs/<id>.json`, `api/decisions/<id>.json`), and the nav's API link points at `api/versions.json` because there's no Swagger UI. Pages have no Langfuse trace links. Every page says it's a snapshot, with the export date and commit. Re-export and re-upload after new gate runs.
 
+## The public website (static, Cloudflare Pages)
+
+**Live:** https://agentgate-ci.pages.dev (Cloudflare Pages project `agentgate-ci`, first deployed 2026-12-06 by direct upload; "Demo dashboard" points at https://agentgate-dashboard.pages.dev). The privacy and terms pages stay marked drafts until accounts open (owner, 2026-12-06).
+
+The homepage, `/signin`, `/signup` (disabled until accounts ship), `/privacy` and `/terms` (marked drafts), from `web/` ([ADR 0014](decisions/0014-hosted-website.md)). Free: Cloudflare Pages, direct upload, a `*.pages.dev` subdomain, no card.
+
+```bash
+make web                                              # local, http://localhost:8001, live templates
+DATABASE_URL=<read-only URL> make site BASE_PATH=/demo   # dashboard snapshot for /demo/ (optional)
+WEB_SITE_URL=https://<project>.pages.dev make web-site DEMO=site   # writes web-site/ (gitignored)
+npx wrangler pages deploy web-site --project-name <project>
+```
+
+- `WEB_SITE_URL` must be the public https address: it goes into canonical URLs, the sitemap and the social-card image. The export refuses localhost.
+- "Demo dashboard" points at `WEB_DEMO_URL`. The default, `/demo/`, needs `DEMO=<snapshot dir>`, exported with `BASE_PATH=/demo` (its 404 page uses absolute links). Without a snapshot, set `WEB_DEMO_URL=https://agentgate-dashboard.pages.dev/`.
+- Every internal link and `#anchor` in the output must resolve, or the export stops.
+- `web-site/_headers` sets the security headers and the CSP (self-hosted fonts, video and captions; no inline code, no CDN) on every file, and a one-day cache on fonts, vendored scripts and the video. Pages serves `signin.html` at `/signin` and `404.html` for unknown paths.
+- The demo video is served twice: `static/media/hls/` (HLS segments, made by `make web-hls` without re-encoding) for Safari, and the mp4 for other browsers. Pages doesn't answer byte-range requests, and Safari won't play an mp4 without them.
+- The whole site (~18 MB) is over the browser upload tool's 10 MB, so deploy with `npx wrangler pages deploy web-site --project-name agentgate-ci`.
+- The site has no server code and no secrets. The video (8.4 MB) is served from Pages, which has no bandwidth charge.
+- Captions: `make web-captions` rewrites `web/static/media/agentgate-demo.en.vtt` from the voiceover timings in `web/tools/data/` (a unit test checks the committed file matches).
+
+Checked 2026-12-06, locally: Lighthouse Accessibility, Best Practices and SEO 100 on the homepage (desktop and mobile) and `/privacy`. `/signin` and `/signup` score SEO 69 only because they are `noindex` on purpose. Performance from a trace at 390 px with 4× CPU and slow 4G: LCP 1.4 s, CLS 0.
+
 ## Rollback
 
 ```bash
