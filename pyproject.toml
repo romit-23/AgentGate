@@ -46,6 +46,7 @@ agent = [
     "langgraph-checkpoint-postgres>=3.2",
     "langfuse>=5.2",
     "jinja2>=3.1",
+    "pyjwt[crypto]>=2.10",
 ]
 dev = [
     "pytest>=8.0",
@@ -55,6 +56,9 @@ dev = [
     "mypy>=1.11",
     "types-PyYAML",
     "opentelemetry-sdk>=1.45.2",
+]
+e2e = [
+    "playwright>=1.50",
 ]
 
 [build-system]
@@ -97,9 +101,10 @@ asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
 # deepeval auto-registers a pytest plugin that opens a telemetry scope per session: disable it.
-addopts = "-m 'not integration and not live' -p no:deepeval"
+addopts = "-m 'not integration and not live and not e2e' -p no:deepeval"
 markers = [
     "integration: needs the docker-compose Postgres (make up)",
     "live: calls real external APIs; run with --run-live",
+    "e2e: a real browser against the website (make test-e2e, needs `--group e2e` and Chrome)",
     "allows_blocked_network: unit test that deliberately trips the network guard",
 ]

@@ -1,0 +1,130 @@
+{% extends "base.html" %}
+{% block head %}<script src="/static/js/charts.js" defer></script>{% endblock %}
+{% block content %}
+<section class="wrap app-page app-wide">
+  <p class="crumb"><a href="/app">← Your repositories</a></p>
+  <div class="repo-head">
+    <h1 class="h2 repo-title">{{ card.full_name }}</h1>
+    <span class="pill pill-none">{{ "Private" if card.private else "Public" }}</span>
+    {% if card.suspended %}<span class="pill pill-warn">App suspended</span>{% endif %}
+    {% if gh_repo %}<a class="btn btn-ghost btn-sm push" href="{{ gh_repo }}" rel="noopener noreferrer">View on GitHub</a>{% endif %}
+  </div>
+
+  {% if not rows %}
+  <div class="panel empty">
+    <h2 class="h3">No results yet</h2>
+    <p class="muted">The first verdict shows here a moment after the gate finishes on a pull request.</p>
+    <div class="cta-row"><a class="btn btn-primary" href="/app/setup">Setup checklist</a></div>
+  </div>
+  {% else %}
+  <div class="kpis">
+    <div class="kpi"><p class="kpi-label">Decisions stored</p><p class="kpi-value">{{ strip.columns | length }}</p></div>
+    <div class="kpi"><p class="kpi-label">Blocked</p><p class="kpi-value">{{ strip.counts.block }}</p></div>
+    <div class="kpi"><p class="kpi-label">Latest verdict</p><p class="kpi-value"><span class="pill pill-{{ card.latest_verdict if card.latest_verdict in ('pass', 'warn', 'block') else 'none' }}">{{ ch.verdict_word(card.latest_verdict) }}</span></p></div>
+  </div>
+
+  <section class="panel" aria-labelledby="strip-title">
+    <h2 id="strip-title" class="h3">Verdicts over time</h2>
+    <p class="muted small-text">One column per decision, oldest on the left. Taller means more severe.</p>
+    <ul class="legend" aria-label="Legend">
+      <li><span class="key key-bar v-pass" aria-hidden="true"></span>Pass ({{ strip.counts.pass }})</li>
+      <li><span class="key key-bar v-warn" aria-hidden="true"></span>Warn ({{ strip.counts.warn }})</li>
+      <li><span class="key key-bar v-block" aria-hidden="true"></span>Blocked ({{ strip.counts.block }})</li>
+      {% if strip.counts.no_verdict %}<li><span class="key key-bar v-no_verdict" aria-hidden="true"></span>No verdict ({{ strip.counts.no_verdict }})</li>{% endif %}
+    </ul>
+    <div class="chart" data-chart>
+      <svg class="chart-svg" viewBox="0 0 {{ ch.STRIP_W }} {{ ch.STRIP_H }}" preserveAspectRatio="none" role="img" tabindex="0"
+           aria-label="Verdicts over time: {{ strip.counts.pass }} pass, {{ strip.counts.warn }} warn, {{ strip.counts.block }} blocked{% if strip.counts.no_verdict %}, {{ strip.counts.no_verdict }} without a verdict{% endif %}. Use the arrow keys for each decision."
+           data-points='{{ strip.points | tojson }}' data-top="0" data-bottom="{{ ch.STRIP_BASE }}">
+        <line class="axis" x1="0" x2="{{ ch.STRIP_W }}" y1="{{ ch.STRIP_BASE + 0.5 }}" y2="{{ ch.STRIP_BASE + 0.5 }}"/>
+        {% for col in strip.columns %}<path class="v-{{ col.verdict }}" d="{{ col.path }}"/>{% endfor %}
+        <line class="crosshair" x1="0" x2="0" y1="0" y2="{{ ch.STRIP_BASE }}" visibility="hidden"/>
+      </svg>
+      <div class="chart-tip" hidden></div>
+    </div>
+  </section>
+
+  {% if metric_charts %}
+  <section aria-labelledby="metrics-title">
+    <h2 id="metrics-title" class="h3 section-title">Metrics, decision by decision</h2>
+    <ul class="legend" aria-label="Legend">
+      <li><span class="key key-line k-candidate" aria-hidden="true"></span>Candidate (the pull request)</li>
+      <li><span class="key key-line k-baseline" aria-hidden="true"></span>Baseline it was compared with</li>
+      <li><span class="key key-dot v-block" aria-hidden="true"></span>Blocked on this metric</li>
+    </ul>
+    <div class="chart-grid">
+      {% for m in metric_charts %}
+      <figure class="chart-card">
+        <figcaption>
+          <span class="chart-name">{{ m.label }}</span>
+          <span class="chart-latest">{{ m.latest }}</span>
+          <span class="muted small-text">{{ m.latest_delta }} in the latest decision{% if m.latest_verdict == "block" %} · <strong class="blocked-word">blocked</strong>{% endif %}</span>
+        </figcaption>
+        <div class="chart" data-chart>
+          <svg class="chart-svg" viewBox="0 0 {{ ch.CHART_W }} {{ ch.CHART_H }}" role="img" tabindex="0"
+               aria-label="{{ m.label }} over {{ m.points | length }} decisions, {{ m.first_when }} to {{ m.last_when }}; latest {{ m.latest }}. Use the arrow keys for each decision."
+               data-points='{{ m.points | tojson }}' data-top="{{ ch.PAD_T }}" data-bottom="{{ ch.CHART_H - ch.PAD_B }}">
+            {% for t in m.ticks %}
+            <line class="grid" x1="{{ ch.PAD_L }}" x2="{{ ch.CHART_W - ch.PAD_R }}" y1="{{ t.y }}" y2="{{ t.y }}"/>
+            <text class="tick" x="{{ ch.PAD_L - 6 }}" y="{{ t.y }}" text-anchor="end" dominant-baseline="middle">{{ t.text }}</text>
+            {% endfor %}
+            {% for line in m.baseline %}<polyline class="line k-baseline" points="{{ line }}"/>{% endfor %}
+            {% for line in m.candidate %}<polyline class="line k-candidate" points="{{ line }}"/>{% endfor %}
+            {% for x, y in m.blocked %}<circle class="dot v-block" cx="{{ '%.1f' | format(x) }}" cy="{{ '%.1f' | format(y) }}" r="4"/>{% endfor %}
+            {% if m.end %}<circle class="dot k-candidate-dot" cx="{{ '%.1f' | format(m.end[0]) }}" cy="{{ '%.1f' | format(m.end[1]) }}" r="4"/>{% endif %}
+            <text class="tick" x="{{ ch.PAD_L }}" y="{{ ch.CHART_H - 6 }}">{{ m.first_when }}</text>
+            {% if m.points | length > 1 %}<text class="tick" x="{{ ch.CHART_W - ch.PAD_R }}" y="{{ ch.CHART_H - 6 }}" text-anchor="end">{{ m.last_when }}</text>{% endif %}
+            <line class="crosshair" x1="0" x2="0" y1="{{ ch.PAD_T }}" y2="{{ ch.CHART_H - ch.PAD_B }}" visibility="hidden"/>
+          </svg>
+          <div class="chart-tip" hidden></div>
+        </div>
+      </figure>
+      {% endfor %}
+    </div>
+    <details class="table-view">
+      <summary>Table view of the charts</summary>
+      <div class="table-scroll">
+        <table>
+          <caption class="sr-only">Each decision's candidate value per metric, with the baseline in brackets</caption>
+          <thead><tr><th scope="col">PR</th><th scope="col">When</th><th scope="col">Verdict</th>{% for h in table_head %}<th scope="col" class="num">{{ h }}</th>{% endfor %}</tr></thead>
+          <tbody>
+            {% for cells in table %}<tr>{% for cell in cells %}<td{% if loop.index > 3 %} class="num"{% endif %}>{{ cell }}</td>{% endfor %}</tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </details>
+  </section>
+  {% endif %}
+
+  <section aria-labelledby="history-title">
+    <h2 id="history-title" class="h3 section-title">Every decision</h2>
+    <div class="table-scroll panel flush">
+      <table>
+        <thead><tr><th scope="col">Verdict</th><th scope="col">Pull request</th><th scope="col">Blocked on</th><th scope="col" class="num">Candidate cost</th><th scope="col">Commit</th><th scope="col">When</th></tr></thead>
+        <tbody>
+          {% for row in rows %}
+          <tr>
+            <td><a href="{{ base }}/decisions/{{ row.decision_id }}" aria-label="{{ ch.verdict_word(row.verdict) }}: report for PR #{{ row.pr_number }}, {{ ch.when(row.decided_at) }}"><span class="pill pill-{{ row.verdict if row.verdict in ('pass', 'warn', 'block') else 'none' }}">{{ ch.verdict_word(row.verdict) }}</span></a></td>
+            <td><a href="{{ base }}/decisions/{{ row.decision_id }}">PR #{{ row.pr_number }}</a></td>
+            <td>{{ blocked_on[row.decision_id] | join(", ") or "—" }}</td>
+            <td class="num">{{ ch.fmt_value("cost", row.candidate_cost_usd) }}</td>
+            <td class="mono">{{ row.head_sha[:7] }}</td>
+            <td class="nowrap">{{ ch.when(row.decided_at) }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% if pages > 1 %}
+    <nav class="pager" aria-label="Decision pages">
+      {% if page_no > 1 %}<a href="{{ base }}?page={{ page_no - 1 }}">← Newer</a>{% endif %}
+      <span class="muted">Page {{ page_no }} of {{ pages }}</span>
+      {% if page_no < pages %}<a href="{{ base }}?page={{ page_no + 1 }}">Older →</a>{% endif %}
+    </nav>
+    {% endif %}
+    <p class="fine fine-sm">The newest 200 decisions are kept. Uninstalling the App deletes them.</p>
+  </section>
+  {% endif %}
+</section>
+{% endblock %}

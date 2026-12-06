@@ -1,5 +1,5 @@
 # Local tools talk to the compose DB on host port 5433 (see docker-compose.yml).
-.PHONY: install test test-integration test-live lint fmt up down migrate ingest eval eval-security validate-datasets gate judge-label judge-validate load coverage site web web-site web-captions web-hls
+.PHONY: install test test-integration test-live lint fmt up down migrate ingest eval eval-security validate-datasets gate judge-label judge-validate load coverage site web web-site web-captions web-hls web-migrate web-vercel test-e2e
 
 install:
 	uv sync
@@ -9,6 +9,10 @@ test:
 
 test-integration:
 	uv run pytest -m integration
+
+# The website in a real browser (Playwright + the system's Google Chrome; tests/e2e).
+test-e2e:
+	uv run --group e2e pytest -m e2e tests/e2e
 
 test-live:
 	uv run pytest -m live --run-live
@@ -71,12 +75,21 @@ web:
 web-site:
 	uv run python -m web.export --out web-site $(if $(DEMO),--demo $(DEMO))
 
+# The folder Vercel deploys the website's app from (docs/deploy.md): web/ without the video, the
+# headers module, pinned dependencies and an entry point. Then: cd web-vercel && npx vercel deploy
+web-vercel:
+	uv run python -m web.tools.vercel --out web-vercel
+
 # The demo video as HLS segments (no re-encode), for Safari: Cloudflare Pages has no range requests.
 web-hls:
 	rm -rf web/static/media/hls && mkdir -p web/static/media/hls
 	ffmpeg -v error -i web/static/media/agentgate-demo.mp4 -c copy -f hls -hls_time 8 \
 		-hls_playlist_type vod -hls_segment_filename 'web/static/media/hls/seg-%03d.ts' \
 		web/static/media/hls/agentgate-demo.m3u8
+
+# Create the website's tables (users, sessions) in WEB_DATABASE_URL.
+web-migrate:
+	uv run python -m web.migrate
 
 # Rewrite the demo video's captions from its voiceover timings.
 web-captions:

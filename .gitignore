@@ -33,3 +33,5 @@ htmlcov/
 # Static dashboard export (make site)
 /site/
 /web-site/
+/web-vercel/
+.wrangler/

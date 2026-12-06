@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="auth">
+  <div class="auth-light" aria-hidden="true"></div>
+  <div class="auth-card">
+    <img class="auth-logo" src="/static/img/logo.svg" width="40" height="40" alt="">
+    <h1 class="auth-title">{{ heading }}</h1>
+    <p class="auth-sub">{{ message }}</p>
+    <div class="stack">
+      {% if retry %}<a class="btn btn-github" href="{{ signin_url }}">{% include "_github_mark.html" %}Try again with GitHub</a>{% endif %}
+      <a class="btn btn-ghost" href="{{ site_url }}/">Go to the homepage</a>
+    </div>
+  </div>
+</section>
+{% endblock %}

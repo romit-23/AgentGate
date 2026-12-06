@@ -19,6 +19,9 @@ DOCS_CSP = (
     "connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 )
 DOCS_PATHS = ("/docs", "/docs/oauth2-redirect")
+HSTS = (
+    b"max-age=63072000"  # two years; no includeSubDomains: the host's other subdomains aren't ours
+)
 HEADERS = {
     b"x-content-type-options": b"nosniff",
     b"referrer-policy": b"no-referrer",
@@ -31,10 +34,14 @@ HEADERS = {
 class SecurityHeaders:
     """Pure ASGI middleware (no BaseHTTPMiddleware: it would buffer streaming responses)."""
 
-    def __init__(self, app: ASGIApp, csp: str = CSP, docs_csp: str = DOCS_CSP) -> None:
+    def __init__(
+        self, app: ASGIApp, csp: str = CSP, docs_csp: str = DOCS_CSP, hsts: bool = False
+    ) -> None:
         self.app = app
         self.csp = csp
         self.docs_csp = docs_csp
+        # Strict-Transport-Security, only for a site that is served over https alone.
+        self.extra = [(b"strict-transport-security", HSTS)] if hsts else []
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
@@ -49,7 +56,9 @@ class SecurityHeaders:
                     for k, v in message.get("headers", [])
                     if k.lower() not in HEADERS and k.lower() != b"content-security-policy"
                 ]
-                headers += list(HEADERS.items())
+                if self.extra:
+                    headers = [h for h in headers if h[0].lower() != b"strict-transport-security"]
+                headers += list(HEADERS.items()) + self.extra
                 headers.append((b"content-security-policy", csp.encode()))
                 message = {**message, "headers": headers}
             await send(message)

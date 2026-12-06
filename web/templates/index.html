@@ -201,10 +201,10 @@
     <div id="setup" class="split-col split-wide">
       <p class="eyebrow" data-rise>05 · Set it up</p>
       <h2 class="h3" data-rise>One workflow file.</h2>
-      <p class="sub sub-sm" data-rise>{% if accounts_live %}The two highlighted lines send results to your dashboard.{% else %}Add it to <span class="mono">.github/workflows/</span> and open a pull request.{% endif %}</p>
+      <p class="sub sub-sm" data-rise>{% if uploads_live %}The two highlighted lines send results to your dashboard.{% else %}Add it to <span class="mono">.github/workflows/</span> and open a pull request.{% endif %}</p>
       <div class="code">
         <div class="code-bar"><span class="mono">.github/workflows/agentgate.yml</span><button type="button" class="btn-mini" data-copy="#setup-yaml" hidden>Copy</button></div>
-        <pre class="code-body" id="setup-yaml">{% for line, upload in c.SETUP_YAML %}{% if accounts_live or not upload %}<span class="yl{% if upload %} yl-hi{% endif %}" data-yl>{{ line }}</span>
+        <pre class="code-body" id="setup-yaml">{% for line, upload in c.SETUP_YAML %}{% if uploads_live or not upload %}<span class="yl{% if upload %} yl-hi{% endif %}" data-yl>{{ line }}</span>
 {% endif %}{% endfor %}</pre>
       </div>
       <p class="fine fine-sm">Shortened. The full file adds a Postgres service that caches baselines. <a href="{{ links.setup }}">Setup guide</a></p>
@@ -216,7 +216,7 @@
   <div class="wrap section">
     <p class="eyebrow" data-rise>06 · What we store</p>
     <h2 id="what-title" class="h2" data-rise>Your numbers come to us. Your prompts never do.</h2>
-    {% if not accounts_live %}<p class="sub" data-rise>Accounts open soon. When they do, the action will upload only what's on the left.</p>{% endif %}
+    {% if not uploads_live %}<p class="sub" data-rise>{% if accounts_live %}Uploads from the action open soon.{% else %}Accounts open soon.{% endif %} When they do, the action will upload only what's on the left.</p>{% endif %}
     <div class="store">
       <div>
         <h3 class="store-head mono">Uploaded after each gate run</h3>

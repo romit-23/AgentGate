@@ -46,6 +46,14 @@ inputs:
   github-token:
     description: Token for the PR comment and the check run (needs pull-requests and checks write).
     default: ${{ github.token }}
+  dashboard-url:
+    description: >-
+      An AgentGate website (its app address) to upload each result to, for history across pull
+      requests. Empty = no upload. Needs `permissions: id-token: write` in the workflow and the
+      AgentGate GitHub App installed on the repository. Only scores, latency and cost are sent:
+      no prompts, no answers. A failed upload adds one line to the PR comment and never changes
+      the verdict.
+    default: ""
 
 outputs:
   skipped:
@@ -173,9 +181,13 @@ runs:
         FAIL_ON_WARN: ${{ inputs.fail-on-warn }}
         CHANGED: ${{ steps.changes.outputs.changed }}
         PATHS: ${{ inputs.paths }}
+        BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        DASHBOARD_URL: ${{ inputs.dashboard-url }}
       run: |
         args=(--report-json "$RUNNER_TEMP/agentgate.json" --report-md "$RUNNER_TEMP/agentgate.md"
               --pr "$PR_NUMBER" --head-sha "$HEAD_SHA" --paths "$PATHS")
         if [ "$FAIL_ON_WARN" = "true" ]; then args+=(--fail-on-warn); fi
         if [ "$CHANGED" = "false" ]; then args+=(--no-changes); fi
+        if [ -n "$DASHBOARD_URL" ]; then args+=(--upload-url "$DASHBOARD_URL"); fi
+        if [ -n "$DASHBOARD_URL" ] && [ -n "$BASE_SHA" ]; then args+=(--base-sha "$BASE_SHA"); fi
         uv run agentgate ci-publish "${args[@]}"

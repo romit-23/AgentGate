@@ -21,6 +21,8 @@ The steps, as they were done:
 
 Tag this repository (`v0.1.1`, …), update the `uses: romit-23/AgentGate/action@…` line and the version in the wrapper, copy it over and release the wrapper with the same tag. The test fails if the wrapper's tag and `pyproject.toml`'s version disagree.
 
+**Pending for 0.2.0:** the wrapper in this repo already has the `dashboard-url` input (website phase 3), which only `action/action.yml` after v0.1.0 understands. Don't copy the wrapper to `romit-23/agentgate-action` until this repo is tagged `v0.2.0` and the `uses:` line points at it.
+
 ## Using the action from this repository directly
 
 `uses: romit-23/AgentGate/action@v0.1.0` works as well, without the Marketplace. It's the same action.

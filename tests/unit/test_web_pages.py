@@ -45,7 +45,10 @@ def test_every_page_renders_with_its_title_and_headers(client: TestClient, page:
 def test_csp_allows_the_self_hosted_fonts_video_and_captions() -> None:
     for directive in ("font-src 'self'", "media-src 'self'", "script-src 'self'"):
         assert directive in CSP
-    assert "unsafe-inline" not in CSP and "http" not in CSP
+    assert "unsafe-inline" not in CSP
+    # The only other origin: GitHub avatars, as images, on the account pages.
+    assert re.findall(r"https?://[^ ;]+", CSP) == ["https://avatars.githubusercontent.com"]
+    assert "img-src 'self' data: https://avatars.githubusercontent.com;" in CSP
 
 
 def test_homepage_serves_the_video_with_captions_and_poster(client: TestClient) -> None:
@@ -111,6 +114,42 @@ def test_site_url_must_be_https_or_localhost() -> None:
         WebSettings(_env_file=None, web_site_url="http://a.dev")
 
 
+@pytest.mark.parametrize(
+    "url", ["https://a.dev", "https://a.dev:8443", "http://localhost:8001", "http://127.0.0.1:8001"]
+)
+def test_origin_settings_accept_origins(url: str) -> None:
+    cfg = WebSettings(_env_file=None, web_site_url=url, web_app_url=url)
+    assert cfg.web_site_url == cfg.web_app_url == url
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://localhost.evil.com",  # passed the old prefix check
+        "http://127.0.0.1.evil.com",
+        "http://a.dev",
+        "ftp://a.dev",
+        "https://",
+        "https://a.dev/app",  # a path never equals a browser's Origin header
+        "https://a.dev?x=1",
+        "https://a.dev#top",
+        "https://user@a.dev",
+        "https://a.dev:99999",
+    ],
+)
+def test_origin_settings_reject_anything_else(url: str) -> None:
+    with pytest.raises(ValueError):
+        WebSettings(_env_file=None, web_site_url=url)
+    with pytest.raises(ValueError):
+        WebSettings(_env_file=None, web_app_url=url)
+
+
+@pytest.mark.parametrize("days", [0, -1, 91])
+def test_session_length_is_bounded(days: int) -> None:
+    with pytest.raises(ValueError):
+        WebSettings(_env_file=None, web_session_days=days)
+
+
 def test_pr7_figures_match_the_run_report() -> None:
     """The homepage's PR #7 table is the comment CI posted (docs/benchmarks/runs/...M6...)."""
     report = (ROOT / "docs/benchmarks/runs/2026-11-29-M6-pr-validation.md").read_text()
@@ -134,14 +173,14 @@ def test_proof_figures_match_the_readme() -> None:
 def test_web_does_not_import_the_agent_stack() -> None:
     """ADR 0014: the website runs as a small serverless function, without the agent."""
     code = (
-        "import sys, web.app, web.export, web.tools.captions; "
+        "import sys, web.app, web.export, web.migrate, web.tools.captions; "
         "print(sorted({m.split('.')[0] for m in sys.modules}))"
     )
     out = subprocess.run(  # noqa: S603
         [sys.executable, "-c", code], cwd=ROOT, capture_output=True, text=True, check=True
     ).stdout
     loaded = set(out.strip().strip("[]").replace("'", "").split(", "))
-    assert not loaded & {"agents", "agentgate", "langgraph", "litellm", "deepeval", "psycopg"}
+    assert not loaded & {"agents", "agentgate", "langgraph", "litellm", "deepeval"}
 
 
 def test_hls_version_is_complete_and_listed_first(client: TestClient) -> None:
@@ -159,3 +198,10 @@ def test_hls_version_is_complete_and_listed_first(client: TestClient) -> None:
         float(x[8:].rstrip(",")) for x in playlist.text.splitlines() if x.startswith("#EXTINF:")
     ]
     assert 125 < sum(durations) < 131  # the 2:09 video
+
+
+def test_hsts_only_when_served_over_https() -> None:
+    local = TestClient(create_app(WebSettings(_env_file=None)))
+    assert "strict-transport-security" not in local.get("/").headers
+    live = TestClient(create_app(WebSettings(_env_file=None, web_site_url=SITE)))
+    assert live.get("/").headers["strict-transport-security"] == "max-age=63072000"
