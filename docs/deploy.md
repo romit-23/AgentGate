@@ -172,10 +172,11 @@ To check with real GitHub once deployed: an organization member whose access com
 - the installation webhook reached `repos`;
 - the sign-in counter is keyed on the real client address.
 
+The Pages site was re-exported with `WEB_APP_URL` set and deployed the same day (step 5), so `/signin` and `/signup` now start the real sign-in. Privacy and terms were approved on 2026-12-06.
+
 Still to do:
-- re-export the Pages site (step 5; it makes sign-in public; privacy and terms approved 2026-12-06);
-- the 0.2.0 release;
-- the org base-permission check.
+- the 0.2.0 release, so the action's `dashboard-url` input exists;
+- the org base-permission check. It needs an organization with the App installed and a second account whose access comes only from the base permission. The owner's account belongs to no organization, so it hasn't been run.
 
 The dynamic part of the website (sign-in, `/app`, webhooks, uploads) runs as one FastAPI function on **Vercel Hobby** ($0, no card, non-commercial use), with its own **Neon free** database. The static site stays on Cloudflare Pages. Every step below is the owner's; secrets go in `.env` and the Vercel project's environment only, never the repo or chat.
 
@@ -209,9 +210,11 @@ npx vercel deploy --prod
 
 **5. The static site, with sign-in on.** Re-export it with the same `.env` plus `WEB_APP_URL`, so `/signin` and `/signup` link to the app instead of saying "coming soon", and deploy it as before:
 ```bash
-WEB_SITE_URL=https://agentgate-ci.pages.dev WEB_APP_URL=https://<app> make web-site DEMO=site
-npx wrangler pages deploy web-site --project-name agentgate-ci
+WEB_SITE_URL=https://agentgate-ci.pages.dev WEB_APP_URL=https://<app> \
+  WEB_DEMO_URL=https://agentgate-dashboard.pages.dev/ make web-site
+npx wrangler pages deploy web-site --project-name agentgate-ci --branch main
 ```
+`WEB_DEMO_URL` points "Demo dashboard" at the separately hosted snapshot. To host it under `/demo/` instead, export a snapshot with `BASE_PATH=/demo` and pass `DEMO=<that folder>`.
 
 **6. Check:** sign in from the site; `/app` lists the repositories where the App is installed; the App's Recent Deliveries show `200`; then a PR in a repository whose workflow has `dashboard-url` shows up on `/app/setup` (needs the 0.2.0 action, `docs/marketplace.md`). Then the one check the fakes can't make: an organization member whose access comes only from the org's base permission sees the org's repositories.
 
