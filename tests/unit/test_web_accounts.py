@@ -18,7 +18,7 @@ from pydantic import SecretStr
 import web.accounts
 from tests.unit.web_fakes import FakeGitHub, MemoryStore
 from web.accounts import OAUTH_COOKIE, OAUTH_TTL_S, SESSION_COOKIE, sign_state
-from web.app import create_app
+from web.app import BY_PATH, create_app, render
 from web.github import pkce_challenge
 from web.settings import WebSettings
 from web.store import MAX_SESSIONS_PER_USER, new_token, token_hash
@@ -257,13 +257,23 @@ def test_accounts_are_off_until_fully_configured(store: MemoryStore) -> None:
         c = TestClient(app, base_url=APP, follow_redirects=False)
         assert c.get("/auth/github/start").status_code == 404
         assert c.get("/app").status_code == 404
-        assert "disabled" in c.get("/signin").text
+        assert "disabled" in render(BY_PATH["/signin"], cfg)  # as the static export renders it
 
 
-def test_sign_in_pages_link_to_the_app_when_live(client: TestClient) -> None:
+def test_sign_in_pages_link_to_the_app_when_live() -> None:
     for path in ("/signin", "/signup"):
-        html = client.get(path).text
+        html = render(BY_PATH[path], _settings())  # the static site's page
         assert f'href="{APP}/auth/github/start"' in html and "COMING SOON" not in html
+
+
+def test_the_app_sends_public_paths_to_the_site(client: TestClient) -> None:
+    for path in ("/", "/signin", "/signup", "/privacy", "/terms", "/sitemap.xml"):
+        r = client.get(path)
+        assert r.status_code == 308 and r.headers["location"] == SITE + path
+    assert client.get("/robots.txt").text == "User-agent: *\nDisallow: /\n"
+    r = client.get("/nope")
+    assert r.status_code == 404
+    assert r.headers["strict-transport-security"] == "max-age=63072000"
 
 
 def test_public_pages_never_open_the_database(client: TestClient, store: MemoryStore) -> None:

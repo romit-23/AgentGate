@@ -24,6 +24,7 @@ async def test_migrations_apply_once(web_url: str) -> None:
         "0002_repos_and_results",
         "0003_upload_hardening",
         "0004_dashboard_access",
+        "0005_rate_limits",
     ]
     assert await apply_web_migrations(web_url) == []
 

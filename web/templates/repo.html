@@ -105,7 +105,7 @@
         <tbody>
           {% for row in rows %}
           <tr>
-            <td><a href="{{ base }}/decisions/{{ row.decision_id }}" aria-label="Report for PR #{{ row.pr_number }}, {{ ch.when(row.decided_at) }}"><span class="pill pill-{{ row.verdict if row.verdict in ('pass', 'warn', 'block') else 'none' }}">{{ ch.verdict_word(row.verdict) }}</span></a></td>
+            <td><a href="{{ base }}/decisions/{{ row.decision_id }}" aria-label="{{ ch.verdict_word(row.verdict) }}: report for PR #{{ row.pr_number }}, {{ ch.when(row.decided_at) }}"><span class="pill pill-{{ row.verdict if row.verdict in ('pass', 'warn', 'block') else 'none' }}">{{ ch.verdict_word(row.verdict) }}</span></a></td>
             <td><a href="{{ base }}/decisions/{{ row.decision_id }}">PR #{{ row.pr_number }}</a></td>
             <td>{{ blocked_on[row.decision_id] | join(", ") or "—" }}</td>
             <td class="num">{{ ch.fmt_value("cost", row.candidate_cost_usd) }}</td>

@@ -1,4 +1,4 @@
-"""The public website (ADR 0014): homepage, sign-in and sign-up pages, legal drafts.
+"""The public website (ADR 0014): homepage, sign-in and sign-up pages, privacy and terms.
 
     uv run uvicorn web.app:app --port 8001
 
@@ -17,7 +17,13 @@ from collections.abc import AsyncIterator
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 
 from fastapi import FastAPI, Request
-from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, Response
+from fastapi.responses import (
+    FileResponse,
+    HTMLResponse,
+    PlainTextResponse,
+    RedirectResponse,
+    Response,
+)
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
@@ -26,6 +32,7 @@ from web.accounts import router as accounts_router
 from web.dashboards import router as dashboards_router
 from web.github import GitHubOAuth, HttpGitHub
 from web.ingest import router as ingest_router
+from web.limits import Limiter
 from web.oidc import ActionsTokenVerifier
 from web.render import STATIC_DIR, Page, render, transcript
 from web.settings import WebSettings
@@ -75,13 +82,13 @@ PAGES = (
     Page(
         "/privacy",
         "privacy.html",
-        "Privacy (draft) · AgentGate",
+        "Privacy · AgentGate",
         "What the AgentGate website stores, and how to delete it.",
     ),
     Page(
         "/terms",
         "terms.html",
-        "Terms (draft) · AgentGate",
+        "Terms · AgentGate",
         "The terms for using the AgentGate website.",
     ),
 )
@@ -142,39 +149,52 @@ def create_app(
     open_store: OpenStore | None = None,
     oidc: ActionsTokenVerifier | None = None,
     upload_limits: UploadLimits | None = None,
+    limiter: Limiter | None = None,
 ) -> FastAPI:
     """The website. `github`, `open_store` and `oidc` replace GitHub, Postgres and GitHub's
-    OIDC keys in tests. Each group of routes is mounted only once it is configured."""
+    OIDC keys in tests. Each group of routes is mounted only once it is configured. Rate limits
+    (`web/limits.py`) key their counters with a secret derived from the database URL."""
     cfg = settings or WebSettings()
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     app.state.web_settings = cfg
-    app.add_middleware(SecurityHeaders, csp=CSP, docs_csp=CSP)
+    https_only = (cfg.web_app_url or cfg.web_site_url).startswith("https://")
+    app.add_middleware(SecurityHeaders, csp=CSP, docs_csp=CSP, hsts=https_only)
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+    if cfg.web_database_url is not None and limiter is None:
+        limiter = Limiter(
+            cfg.web_database_url.get_secret_value().encode(), cfg.web_client_ip_header
+        )
     if cfg.accounts_live:
         client_id, secret, db = (
             cfg.github_app_client_id,
             cfg.github_app_client_secret,
             cfg.web_database_url,
         )
-        if client_id is None or secret is None or db is None:  # accounts_live checked them
+        if client_id is None or secret is None or db is None or limiter is None:  # checked above
             raise RuntimeError("accounts are live without their credentials")
         gh = github or HttpGitHub(client_id, secret.get_secret_value())
         store = open_store or postgres_store(db.get_secret_value())
-        app.include_router(accounts_router(cfg, gh, store))
+        app.include_router(accounts_router(cfg, gh, store, limiter))
         app.include_router(dashboards_router(cfg, store))
     if cfg.webhooks_live or cfg.ingest_live:
         db = cfg.web_database_url
-        if db is None:  # both checked it
+        if db is None or limiter is None:  # both checked the database
             raise RuntimeError("repository routes are live without a database")
         store = open_store or postgres_store(db.get_secret_value())
         if cfg.webhooks_live:
             app.include_router(webhooks_router(cfg, store))
         if cfg.ingest_live and cfg.web_app_url is not None:
             verifier = oidc or ActionsTokenVerifier(audience=cfg.web_app_url)
-            app.include_router(ingest_router(cfg, verifier, store, upload_limits))
+            app.include_router(ingest_router(cfg, verifier, store, limiter, upload_limits))
+
+    # Deployed, the app (Vercel) and the public site (Cloudflare Pages) have different origins:
+    # the app then sends its public paths to the site instead of serving a second copy.
+    elsewhere = cfg.web_app_url is not None and cfg.web_app_url != cfg.web_site_url
 
     def page_route(page: Page) -> None:
-        async def handler() -> HTMLResponse:
+        async def handler() -> Response:
+            if elsewhere:
+                return RedirectResponse(cfg.web_site_url + page.path, status_code=308)
             return HTMLResponse(render(page, cfg))
 
         app.add_api_route(page.path, handler, methods=["GET", "HEAD"], include_in_schema=False)
@@ -184,10 +204,13 @@ def create_app(
 
     @app.get("/robots.txt", include_in_schema=False)
     async def robots_txt() -> PlainTextResponse:
-        return PlainTextResponse(robots(cfg))
+        # The app's own pages are behind sign-in or `noindex`: nothing there to crawl.
+        return PlainTextResponse("User-agent: *\nDisallow: /\n" if elsewhere else robots(cfg))
 
     @app.get("/sitemap.xml", include_in_schema=False)
     async def sitemap_xml() -> Response:
+        if elsewhere:
+            return RedirectResponse(cfg.web_site_url + "/sitemap.xml", status_code=308)
         return Response(sitemap(cfg), media_type="application/xml")
 
     @app.get("/favicon.ico", include_in_schema=False)

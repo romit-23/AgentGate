@@ -87,9 +87,9 @@ or drag the `site/` folder into a new Pages project in the Cloudflare dashboard.
 
 ## The public website (static, Cloudflare Pages)
 
-**Live:** https://agentgate-ci.pages.dev (Cloudflare Pages project `agentgate-ci`, first deployed 2026-12-06 by direct upload; "Demo dashboard" points at https://agentgate-dashboard.pages.dev). The privacy and terms pages stay marked drafts until accounts open (owner, 2026-12-06).
+**Live:** https://agentgate-ci.pages.dev (Cloudflare Pages project `agentgate-ci`, first deployed 2026-12-06 by direct upload; "Demo dashboard" points at https://agentgate-dashboard.pages.dev). The owner approved the privacy and terms pages on 2026-12-06.
 
-The homepage, `/signin`, `/signup` (disabled until accounts ship), `/privacy` and `/terms` (marked drafts), from `web/` ([ADR 0014](decisions/0014-hosted-website.md)). Free: Cloudflare Pages, direct upload, a `*.pages.dev` subdomain, no card.
+The homepage, `/signin`, `/signup` (disabled until accounts ship), `/privacy` and `/terms` (approved by the owner 2026-12-06), from `web/` ([ADR 0014](decisions/0014-hosted-website.md)). Free: Cloudflare Pages, direct upload, a `*.pages.dev` subdomain, no card.
 
 ```bash
 make web                                              # local, http://localhost:8001, live templates
@@ -137,7 +137,7 @@ How it works:
 - The session is a random token in an `__Host-` cookie (HttpOnly, Secure, SameSite=Lax, 14 days). Only its SHA-256 is stored, so sign-out and delete end it on the server.
 - Every POST checks a per-session CSRF token. It also checks `Origin` when the browser sends a real one: because of `Referrer-Policy: no-referrer`, browsers send `Origin: null` with our own forms.
 
-Rate limits and HSTS come with the deployment (phase 5).
+Rate limits and HSTS: see [Deploying the app (phase 5)](#deploying-the-app-to-vercel-phase-5).
 
 ## Repositories and uploads (phase 3)
 
@@ -165,6 +165,68 @@ Who sees what: at sign-in, before the GitHub token is revoked, the callback asks
 
 To check with real GitHub once deployed: an organization member whose access comes only from the org's base permission should see the org's repositories (GitHub documents the listing as "repositories the user has explicit permission to access"; the fakes can't settle this).
 
+## Deploying the app to Vercel (phase 5)
+
+**Live (2026-12-06):** https://agentgate-ci.vercel.app (Vercel team `agentgate1`, project `agentgate-ci`, deployed with `make web-vercel` from `feat/website-phase5`). The database is the Neon project `agentgate-website` (Postgres 16, AWS us-east-1, database `agentgate_web`); its pooled URL is `WEB_PROD_DATABASE_URL` in `.env`. The App's callback, webhook (Active; GitHub's ping answered 200) and Setup URL point there. The App is installed on `romit-23/AgentGate`. Checked live:
+- sign-in, `/app`, the repository page and `/app/setup`;
+- the installation webhook reached `repos`;
+- the sign-in counter is keyed on the real client address.
+
+Still to do:
+- re-export the Pages site (step 5; it makes sign-in public; privacy and terms approved 2026-12-06);
+- the 0.2.0 release;
+- the org base-permission check.
+
+The dynamic part of the website (sign-in, `/app`, webhooks, uploads) runs as one FastAPI function on **Vercel Hobby** ($0, no card, non-commercial use), with its own **Neon free** database. The static site stays on Cloudflare Pages. Every step below is the owner's; secrets go in `.env` and the Vercel project's environment only, never the repo or chat.
+
+**1. The database (Neon, once).** Create a free Neon project (no card) and copy its **pooled** connection string (the host has `-pooler`; the app turns prepared statements off for it). Create the tables from your machine:
+```bash
+WEB_DATABASE_URL="$WEB_PROD_DATABASE_URL" make web-migrate     # the pooled Neon URL; applies web/sql/0001-0005
+```
+
+**2. The folder Vercel deploys.**
+```bash
+make web-vercel          # writes web-vercel/ (gitignored)
+cd web-vercel
+npx vercel link          # once: create the project (Hobby); pick FastAPI if it asks for a preset
+npx vercel deploy --prod
+```
+`web-vercel/` holds only `web/` (without the demo video), the security-headers module, an `index.py` entry point and a `pyproject.toml` with the website's dependencies pinned to `uv.lock` (Python 3.12, `[tool.vercel] entrypoint = "index:app"`). It doesn't install the agent stack. A rebuild keeps `.vercel/` (the project link) and refuses to empty a folder it didn't make. `make test` checks the folder imports with the agent stack blocked.
+
+**3. The Vercel project's environment** (Settings → Environment Variables, Production), then deploy again:
+
+| Variable | Value |
+|---|---|
+| `WEB_SITE_URL` | `https://agentgate-ci.pages.dev` |
+| `WEB_APP_URL` | the deployment's address, e.g. `https://<project>.vercel.app` |
+| `WEB_DATABASE_URL` | the pooled Neon URL (secret) |
+| `GITHUB_APP_CLIENT_ID`, `GITHUB_APP_SLUG` | from the App's settings |
+| `GITHUB_APP_CLIENT_SECRET`, `GITHUB_APP_WEBHOOK_SECRET` | secrets (phase 2 and 3 steps above) |
+
+`WEB_CLIENT_IP_HEADER` is set to `x-forwarded-for` by `index.py`: Vercel sets that header from the connection and overwrites what a client sends, so the rate limits can trust it. Don't set it on a host that doesn't overwrite it.
+
+**4. The GitHub App's settings:** add the callback `https://<app>/auth/github/callback` (keep the localhost one for development), turn the webhook on at `https://<app>/api/v1/github/webhook` (phase 3 steps), and optionally the Setup URL `https://<app>/app/setup` (phase 4).
+
+**5. The static site, with sign-in on.** Re-export it with the same `.env` plus `WEB_APP_URL`, so `/signin` and `/signup` link to the app instead of saying "coming soon", and deploy it as before:
+```bash
+WEB_SITE_URL=https://agentgate-ci.pages.dev WEB_APP_URL=https://<app> make web-site DEMO=site
+npx wrangler pages deploy web-site --project-name agentgate-ci
+```
+
+**6. Check:** sign in from the site; `/app` lists the repositories where the App is installed; the App's Recent Deliveries show `200`; then a PR in a repository whose workflow has `dashboard-url` shows up on `/app/setup` (needs the 0.2.0 action, `docs/marketplace.md`). Then the one check the fakes can't make: an organization member whose access comes only from the org's base permission sees the org's repositories.
+
+What the app does on its own address:
+- The public pages (`/`, `/signin`, `/signup`, `/privacy`, `/terms`, the sitemap) answer `308` to the same path on `WEB_SITE_URL`, and `robots.txt` disallows everything: the app's pages are signed-in or `noindex`.
+- `Strict-Transport-Security: max-age=63072000` on every response when the app is served over https (no `includeSubDomains`: the host's other subdomains aren't ours).
+- Rate limits (`web/limits.py`, counters in Postgres, `web/sql/0005_rate_limits.sql`):
+  - **Sign-in:** 20 callbacks per 10 minutes per client address, counted only after the `state` checks pass, so only callbacks that would call GitHub count. `/auth/github/start` does no work, so it isn't counted.
+  - **Uploads:** 120 attempts an hour per client address and per repository, counted after the OIDC token is verified. The per-repository storage limits come on top.
+  - **Webhooks:** not counted. A delivery without GitHub's signature is refused before any database work.
+  - **How addresses are kept:** as 16-byte keyed hashes (the key is derived from the database URL), with IPv6 grouped by /64. Rows are deleted after a day.
+  - A limited request gets `429` with `Retry-After`.
+
+Checked 2026-12-06, locally with the fakes (Lighthouse in Chrome DevTools): Accessibility and Best Practices 100 on `/app`, a repository page, a decision page, `/app/setup` and `/app/settings`, in dark and light, desktop and mobile. SEO stays below 100 there only because the signed-in pages are `noindex` on purpose. `make test-e2e` (Playwright with the system's Chrome; `uv run --group e2e`) runs homepage → video → sign-in through a fake GitHub → `/app` → repository → decision → sign out, with every other host unresolvable and any console error, CSP violations included, failing the test.
+
 ## Rollback
 
 ```bash
@@ -173,6 +235,8 @@ fly deploy -a <name> --image <previous image>
 ```
 
 The database is never written by this deployment, so a rollback is only the image.
+
+The website's app on Vercel: promote an earlier deployment (Deployments → ⋯ → Promote to Production, or `npx vercel rollback`). Migrations only add tables and columns, so an older app runs on the newer schema.
 
 ## Limits
 

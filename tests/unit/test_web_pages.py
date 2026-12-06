@@ -198,3 +198,10 @@ def test_hls_version_is_complete_and_listed_first(client: TestClient) -> None:
         float(x[8:].rstrip(",")) for x in playlist.text.splitlines() if x.startswith("#EXTINF:")
     ]
     assert 125 < sum(durations) < 131  # the 2:09 video
+
+
+def test_hsts_only_when_served_over_https() -> None:
+    local = TestClient(create_app(WebSettings(_env_file=None)))
+    assert "strict-transport-security" not in local.get("/").headers
+    live = TestClient(create_app(WebSettings(_env_file=None, web_site_url=SITE)))
+    assert live.get("/").headers["strict-transport-security"] == "max-age=63072000"
