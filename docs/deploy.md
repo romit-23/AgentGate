@@ -167,15 +167,16 @@ To check with real GitHub once deployed: an organization member whose access com
 
 ## Deploying the app to Vercel (phase 5)
 
-**Live (2026-12-06):** https://agentgate-ci.vercel.app (Vercel team `agentgate1`, project `agentgate-ci`, deployed with `make web-vercel` from `feat/website-phase5`). The database is the Neon project `agentgate-website` (Postgres 16, AWS us-east-1, database `agentgate_web`); its pooled URL is `WEB_PROD_DATABASE_URL` in `.env`. The App's callback, webhook (Active; GitHub's ping answered 200) and Setup URL point there. The App is installed on `romit-23/AgentGate`. Checked live:
+**Live (2026-12-06):** https://agentgate-ci.vercel.app (Vercel team `agentgate1`, project `agentgate-ci`, deployed with `make web-vercel` from `feat/website-phase5`, whose content is on main since PR #38). The database is the Neon project `agentgate-website` (Postgres 16, AWS us-east-1, database `agentgate_web`); its pooled URL is `WEB_PROD_DATABASE_URL` in `.env`. The App's callback, webhook (Active; GitHub's ping answered 200) and Setup URL point there. The App is installed on `romit-23/AgentGate`. Checked live:
 - sign-in, `/app`, the repository page and `/app/setup`;
 - the installation webhook reached `repos`;
 - the sign-in counter is keyed on the real client address.
 
 The Pages site was re-exported with `WEB_APP_URL` set and deployed the same day (step 5), so `/signin` and `/signup` now start the real sign-in. Privacy and terms were approved on 2026-12-06.
 
+**Released (2026-12-06):** `agentgate-ci` 0.2.0 on PyPI (tag `v0.2.0`, `release.yml`) and the Marketplace wrapper v0.2.0 (`v0` moved), so the action's `dashboard-url` input is available to users.
+
 Still to do:
-- the 0.2.0 release, so the action's `dashboard-url` input exists;
 - the org base-permission check. It needs an organization with the App installed and a second account whose access comes only from the base permission. The owner's account belongs to no organization, so it hasn't been run.
 
 The dynamic part of the website (sign-in, `/app`, webhooks, uploads) runs as one FastAPI function on **Vercel Hobby** ($0, no card, non-commercial use), with its own **Neon free** database. The static site stays on Cloudflare Pages. Every step below is the owner's; secrets go in `.env` and the Vercel project's environment only, never the repo or chat.

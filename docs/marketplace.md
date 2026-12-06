@@ -6,7 +6,7 @@ The files for that repository are in [`marketplace/agentgate-action/`](../market
 
 ## Owner steps (done 2026-12-05)
 
-**Live:** https://github.com/marketplace/actions/agentgate-release-gate. `romit-23/agentgate-action` has the three files, tags `v0.1.0` and `v0`, and release v0.1.0 published to the Marketplace (categories Continuous integration, Testing). The first publish was refused because the description was over 125 characters; `tests/unit/test_marketplace_action.py` now checks that limit.
+**Live:** https://github.com/marketplace/actions/agentgate-release-gate. `romit-23/agentgate-action` has the three files, tags `v0.1.0`, `v0.2.0` and `v0` (on v0.2.0), and releases v0.1.0 (2026-12-05) and v0.2.0 (2026-12-06, Latest, adds `dashboard-url`) published to the Marketplace (categories Continuous integration, Testing). The first publish was refused because the description was over 125 characters; `tests/unit/test_marketplace_action.py` now checks that limit.
 
 The steps, as they were done:
 
