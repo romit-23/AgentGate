@@ -4,6 +4,7 @@
 
 The system under test is a small LangGraph research assistant over a synthetic "Northwind Cloud" knowledge base. The gate is the product.
 
+> **Website:** [agentgate-ci.pages.dev](https://agentgate-ci.pages.dev): what AgentGate does, the demo video, and GitHub sign-in for per-repository dashboards (the sign-in app goes live with its Vercel deploy; see [Where to see your results](marketplace/agentgate-action/README.md#where-to-see-your-results)).
 > **Dashboard:** [agentgate-dashboard.pages.dev](https://agentgate-dashboard.pages.dev): every scored version, its verdict, and each run's metrics with confidence intervals (a snapshot exported 2026-12-05).
 > **Install:** the [AgentGate release gate](https://github.com/marketplace/actions/agentgate-release-gate) action on the GitHub Marketplace, and [`agentgate-ci`](https://pypi.org/project/agentgate-ci/) on PyPI.
 > **Demo video:** two minutes, with voiceover, below.

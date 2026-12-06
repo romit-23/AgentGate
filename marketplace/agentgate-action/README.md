@@ -70,8 +70,19 @@ The action checks out the PR's **base** itself and runs the gate from there, so 
 | `setup-command` | `uv run agentgate migrate` | Prepares the database: the gate's tables, plus your agent's own setup if it needs any (append with `&&`). Empty to skip. |
 | `python-version` | `3.12` | |
 | `github-token` | `github.token` | Needs `pull-requests: write` and `checks: write`. |
+| `dashboard-url` | empty (off) | From v0.2.0. The AgentGate website's address, to keep each verdict in a per-repository dashboard; needs `permissions: id-token: write`. See [Where to see your results](#where-to-see-your-results). |
 
 Outputs: `skipped`, `agent-changed`, `gate-exit-code` (0 pass or warn, 1 block, 2 no verdict).
+
+## Where to see your results
+
+Every verdict is on the pull request: one updating comment and an `AgentGate` check. From v0.2.0 you can also keep the history, with trend charts per metric, on the AgentGate website. It's optional and free:
+
+1. Install the [AgentGate CI GitHub App](https://github.com/apps/agentgate-ci) on the repository. It asks only for Metadata: read.
+2. Sign in with GitHub at [agentgate-ci.pages.dev](https://agentgate-ci.pages.dev) and open the setup page. It shows the exact workflow lines, including the `dashboard-url` value, and ticks each step as it happens.
+3. In the workflow, add `id-token: write` to the job's `permissions` and `dashboard-url` to the action's inputs.
+
+What's uploaded: the verdict, each metric's comparison, per-case scores, latency and cost, commit SHAs, version ids, dataset hash and judge version. Never your prompts, your agent's answers or any key. The upload is signed by GitHub (an OIDC token for your repository), so nobody else can send results for it. A failed upload adds one line to the PR comment and never changes the verdict. Only people who can access the repository on GitHub see its results, and uninstalling the App deletes them.
 
 ## Bring your own key
 
