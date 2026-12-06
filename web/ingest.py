@@ -7,14 +7,16 @@
 In this order, so the cheap checks come first and nothing is read for nobody:
 1. The token: GitHub-signed for this site, from a `pull_request` or `pull_request_target` run
    (the action only uploads from pull requests). It names the repository; the body can't.
-2. The repository: the AgentGate GitHub App must be installed on it and not suspended.
-   Refusals are remembered for a minute in this process, so a stream of tokens for
-   repositories without the App doesn't open a database connection each.
-3. The body: read up to 2 MB, then validated (anything not in the format is dropped).
-4. Stored within `UploadLimits` (per hour, per day, newest 200 kept, a cap on the whole table),
+2. Rate limits (`web/limits.py`): upload attempts per client address and per repository,
+   counted only for verified tokens, so junk never reaches the database.
+3. The repository: the AgentGate GitHub App must be installed on it and not suspended.
+   Refusals are remembered for a minute in this process and answered before step 2, so a
+   stream of tokens for repositories without the App doesn't open a database connection each.
+4. The body: read up to 2 MB, then validated (anything not in the format is dropped).
+5. Stored within `UploadLimits` (per hour, per day, newest 200 kept, a cap on the whole table),
    once per decision.
 
-From step 3 on, the repository's last attempt and its outcome are noted (`record_upload`), so the
+From step 4 on, the repository's last attempt and its outcome are noted (`record_upload`), so the
 setup checklist can tell "the workflow sends results" from "a result was stored".
 
 The run link stored with a result is built from the token's repository and run id, never taken
@@ -34,6 +36,7 @@ from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 
 from web.body import read_capped
+from web.limits import UPLOAD_ADDRESS, UPLOAD_REPO, Limiter
 from web.oidc import ActionsTokenVerifier, OidcError
 from web.settings import WebSettings
 from web.store import GateResult, OpenStore, UploadLimits, UploadOutcome
@@ -65,6 +68,7 @@ def router(
     cfg: WebSettings,
     verifier: ActionsTokenVerifier,
     open_store: OpenStore,
+    limiter: Limiter,
     limits: UploadLimits | None = None,
 ) -> APIRouter:
     if not cfg.ingest_live:
@@ -103,7 +107,16 @@ def router(
         if remembered_refusal(who.repository_id):
             return _not_installed()
         async with open_store() as store:
-            repo = await store.repo(who.repository_id)
+            wait = await limiter.check(
+                store,
+                (UPLOAD_ADDRESS, limiter.address_key(request)),
+                (UPLOAD_REPO, limiter.key(f"repository:{who.repository_id}")),
+            )
+            repo = None if wait is not None else await store.repo(who.repository_id)
+        if wait is not None:
+            resp = _reply(429, error="too many upload attempts; try later")
+            resp.headers["retry-after"] = str(wait)
+            return resp
         if repo is None or repo.suspended:
             remember_refusal(who.repository_id)
             return _not_installed()

@@ -1,6 +1,7 @@
 """The website's database: users and sessions (`AccountStore`, phase 2), repositories and
 their uploaded gate results (`RepoStore`, phase 3), and what a signed-in user may see of them
-(`DashboardStore`, phase 4). `PostgresStore` implements all three.
+(`DashboardStore`, phase 4), and rate-limit counters (`RateLimitStore`, phase 5).
+`PostgresStore` implements all four.
 
 Isolation (phase 4): every `DashboardStore` read takes the session's hash and joins the
 repositories GitHub listed for that session at sign-in (`session_repos`), on the repository and
@@ -37,6 +38,9 @@ MAX_SESSIONS_PER_USER = 10
 # How long the repository list GitHub gives at sign-in is trusted. After that the dashboard
 # shows nothing until the user signs in again (the website keeps no GitHub token to re-ask).
 ACCESS_TTL = timedelta(hours=24)
+
+# Old rate-limit windows are deleted by about one request in this many.
+PRUNE_ONE_IN = 100
 
 # `secrets.token_urlsafe(32)`: 43 characters of URL-safe base64.
 _TOKEN = re.compile(r"[A-Za-z0-9_-]{43}")
@@ -271,7 +275,14 @@ class DashboardStore(Protocol):
     ) -> StoredDecision | None: ...
 
 
-class WebStore(AccountStore, RepoStore, DashboardStore, Protocol):
+class RateLimitStore(Protocol):
+    async def hit(self, bucket: str, key: bytes, window_s: int) -> tuple[int, int]:
+        """Count one request for `key` in the current fixed window of `window_s` seconds.
+        Returns the window's count so far, this one included, and the seconds until it ends."""
+        ...
+
+
+class WebStore(AccountStore, RepoStore, DashboardStore, RateLimitStore, Protocol):
     """The whole website database, as the routes see it."""
 
 
@@ -519,6 +530,31 @@ class PostgresStore:
             "WHERE repository_id = %s",
             (outcome, repository_id),
         )
+
+    # --- rate limits (phase 5) ---------------------------------------------------------------
+
+    async def hit(self, bucket: str, key: bytes, window_s: int) -> tuple[int, int]:
+        cur = await self.conn.execute(
+            """
+            INSERT INTO rate_limits AS rl (bucket, key, window_start, hits)
+            VALUES (%(b)s, %(k)s,
+                    to_timestamp(floor(extract(epoch FROM now()) / %(w)s) * %(w)s), 1)
+            ON CONFLICT (bucket, key, window_start) DO UPDATE SET hits = rl.hits + 1
+            RETURNING hits,
+                      ceil(extract(epoch FROM rl.window_start
+                                   + make_interval(secs => %(w)s) - now()))::int AS left_s
+            """,
+            {"b": bucket, "k": key, "w": window_s},
+        )
+        row = await cur.fetchone()
+        if secrets.randbelow(PRUNE_ONE_IN) == 0:
+            await self.conn.execute(
+                "DELETE FROM rate_limits WHERE window_start < now() - interval '1 day'"
+            )
+        hits, left_s = (row or {}).get("hits"), (row or {}).get("left_s")
+        if not (isinstance(hits, int) and isinstance(left_s, int)):  # RETURNING gives both
+            raise RuntimeError("rate limit upsert returned no count")
+        return hits, max(1, left_s)
 
     # --- what a signed-in user sees (phase 4) -----------------------------------------------
 

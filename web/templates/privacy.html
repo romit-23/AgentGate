@@ -11,6 +11,7 @@
   <li><strong>Your session</strong>: a random id in a cookie (only a hash of it is stored), with its creation and expiry time. Why: to keep you signed in for up to 14 days.</li>
   <li><strong>Your repositories</strong> where the AgentGate GitHub App is installed: their id, name, owner and whether they're private. Why: to show you the right dashboards.</li>
   <li><strong>Gate results</strong> uploaded by the action: per-case scores, latency, cost, the verdict, commit SHAs, version ids, dataset hash and judge version, and which workflow run sent them. The newest 200 per repository are kept; older ones are deleted. Why: to show the history across pull requests.</li>
+  <li><strong>Request counters</strong> for sign-ins and uploads: a keyed hash of the network address a request came from (or of the repository id), the hour or ten minutes it fell in, and a count. The address itself isn't stored, and counters are deleted after a day. Why: to stop one network or repository from overloading the service.</li>
 </ul>
 <h2>Who can see a repository's results</h2>
 <p>Only people GitHub says can access that repository through the AgentGate GitHub App. We check when you sign in and trust the answer for 24 hours, so someone removed from a repository on GitHub can still see its results until then. Uninstalling the App hides them at once. AgentGate's own results are public at the demo dashboard.</p>

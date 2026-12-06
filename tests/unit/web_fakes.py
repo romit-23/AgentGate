@@ -5,6 +5,7 @@ and GitHub's OIDC issuer."""
 from __future__ import annotations
 
 import json
+import math
 import time
 from collections.abc import AsyncIterator, Sequence
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
@@ -106,6 +107,9 @@ class MemoryStore:
     full: bool = False  # pretend the results table is at its size limit
     results: dict[tuple[int, UUID], tuple[GateResult, datetime]] = field(default_factory=dict)
     uploads: dict[int, _Upload] = field(default_factory=dict)  # repository id -> last attempt
+    # Rate limits: (bucket, key, window start) -> hits, on a clock tests can move.
+    hits: dict[tuple[str, bytes, int], int] = field(default_factory=dict)
+    now: float = 1_000_000.0
     opened: int = 0
 
     def open(self) -> AbstractAsyncContextManager[WebStore]:
@@ -115,6 +119,12 @@ class MemoryStore:
             yield self
 
         return cm()
+
+    async def hit(self, bucket: str, key: bytes, window_s: int) -> tuple[int, int]:
+        start = int(self.now // window_s * window_s)
+        n = self.hits.get((bucket, key, start), 0) + 1
+        self.hits[(bucket, key, start)] = n
+        return n, max(1, math.ceil(start + window_s - self.now))
 
     async def upsert_user(self, github_id: int, login: str, avatar_url: str | None) -> User:
         existing = next((u for u in self.users.values() if u.github_id == github_id), None)

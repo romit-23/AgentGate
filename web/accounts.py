@@ -14,8 +14,8 @@ session ends at once.
 A session cookie that isn't shaped like one of our tokens never reaches the database. Every
 POST reads its body (at most 4 KB) only after the session is found, then checks the session's
 CSRF token (constant-time) and, when the browser sends one, the `Origin` header. Nothing here
-logs a token, code or cookie. Repeated sign-in attempts still each cost a call to GitHub: the
-rate limits that bound that come in phase 5.
+logs a token, code or cookie. Callbacks that would call GitHub are rate-limited per client
+address (phase 5, `web/limits.py`).
 """
 
 from __future__ import annotations
@@ -33,6 +33,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 
 from web.body import read_capped
 from web.github import GitHubError, GitHubOAuth, Grant, authorize_url
+from web.limits import SIGN_IN, Limiter
 from web.render import Page, render
 from web.settings import WebSettings
 from web.store import OpenStore, SignedIn, looks_like_token, new_token, token_hash
@@ -62,6 +63,11 @@ def _clear_cookie(resp: Response, name: str) -> None:
 def _no_store(resp: Response) -> Response:
     resp.headers["cache-control"] = "no-store"
     return resp
+
+
+def _minutes(seconds: int) -> str:
+    n = max(1, -(-seconds // 60))
+    return "a minute" if n == 1 else f"{n} minutes"
 
 
 def _now() -> int:
@@ -98,7 +104,9 @@ async def _read_form(request: Request) -> dict[str, str] | None:
     return {k: v[0] for k, v in fields.items()}
 
 
-def router(cfg: WebSettings, github: GitHubOAuth, open_store: OpenStore) -> APIRouter:
+def router(
+    cfg: WebSettings, github: GitHubOAuth, open_store: OpenStore, limiter: Limiter
+) -> APIRouter:
     """The account routes. Only mounted when `cfg.accounts_live`."""
     client_id, secret = cfg.github_app_client_id, cfg.github_app_client_secret
     if not cfg.accounts_live or client_id is None or secret is None:
@@ -171,6 +179,18 @@ def router(cfg: WebSettings, github: GitHubOAuth, open_store: OpenStore) -> APIR
                 "That sign-in link is old or was opened in another browser. Start again.",
                 retry=True,
             )
+        # Counted only now: a callback that got this far is the one that calls GitHub.
+        async with open_store() as store:
+            wait = await limiter.check(store, (SIGN_IN, limiter.address_key(request)))
+        if wait is not None:
+            resp = notice(
+                429,
+                "Too many sign-in attempts",
+                f"Too many sign-ins from your network. Try again in {_minutes(wait)}.",
+                retry=True,
+            )
+            resp.headers["retry-after"] = str(wait)
+            return resp
         token = ""
         grants: list[Grant] | None = None
         try:

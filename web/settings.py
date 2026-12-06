@@ -56,6 +56,10 @@ class WebSettings(BaseSettings):
     # Phase 3: GitHub signs each webhook delivery with this (the App's "Webhook secret").
     github_app_webhook_secret: SecretStr | None = None
     web_session_days: int = Field(default=14, gt=0, le=90)
+    # Phase 5: the request header that carries the client's address for rate limits, only
+    # where the host overwrites it (Vercel: `x-forwarded-for`, set by the deploy bundle's entry
+    # point). Unset, the socket's address is used.
+    web_client_ip_header: str | None = Field(default=None, pattern=r"^[A-Za-z0-9-]{1,64}$")
 
     @field_validator("web_site_url")
     @classmethod
