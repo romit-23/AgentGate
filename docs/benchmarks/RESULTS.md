@@ -16,6 +16,8 @@ This file holds every measured result for AgentGate (PRD section 15). Each run i
 | [8. A/A test](#8-aa-test-milestone-7) | Done (2026-12-01/02): **0 of 10 blocked**, 95% upper bound 26%. Cross-day latency/cost drift found, fixed by ADR 0010 |
 | [9. Planted regressions](#9-planted-regressions-milestone-7) | Done (2026-12-01/03): **5 of 5 blocked**, 95% lower bound 55% |
 | [10. The gate on real pull requests](#10-the-gate-on-real-pull-requests-milestone-6-and-8) | Done: PR #7 blocked then passed, PR #21 passed |
+| [11. Head-to-head: four gates](#11-head-to-head-four-gates-on-the-same-stored-runs-v030) | Done (2026-12-13, $0 replay): threshold alone = same false blocks (0), **more catches** than the CI policy above the threshold |
+| [12. Power](#12-power-how-big-a-drop-can-the-gate-catch-v030) | Done (2026-12-13, $0): smallest drop blocked with 80% power ≈ 0.06 at 50 × 3 |
 | Repeat sensitivity | Milestone 7 phase 2, optional. Not run |
 | Security suite | Done: [M5 validation](runs/2026-11-28-M5-security-validation.md) |
 
@@ -208,6 +210,72 @@ Full report for PR #7: [runs/2026-11-29-M6-pr-validation.md](runs/2026-11-29-M6-
 | [#21](https://github.com/romit-23/AgentGate/pull/21) | comment-only change, new `version_id` (demo, not merged) | ✅ PASSED | none. Its cached baseline (e98db0a1) was 5 days old; latency −22%, cost −8% | 7:38 | $1.95 |
 
 A PR that doesn't touch `agents/` gets a green check at $0 without scoring.
+
+## 11. Head-to-head: four gates on the same stored runs (v0.3.0)
+
+Full report: [runs/2026-12-13-edge-headtohead.md](runs/2026-12-13-edge-headtohead.md). `agentgate edge-test`, source: database (the stored runs, read-only through DATABASE_URL). 11 stored runs of version `bb3de7a4ed3e29e6`, $0 (no model calls).
+
+| Gate | False blocks: 110 ordered pairs (not independent) | 10 sequential trials | 5 disjoint pairs |
+|---|---|---|---|
+| (1) threshold only | 0 of 110 | 0 of 10 (≤ 26%) | 0 of 5 (≤ 45%) |
+| (2) any drop | 95 of 110 | 10 of 10 | 5 of 5 |
+| (3) current policy | 0 of 110 | 0 of 10 (≤ 26%) | 0 of 5 (≤ 45%) |
+| (4) policy + Holm | 0 of 110 | 0 of 10 (≤ 26%) | 0 of 5 (≤ 45%) |
+
+Catch rate on injected drops (answer_correctness / tool_selection_accuracy):
+
+| Gate | −0.02 | −0.05 | −0.08 | −0.10 |
+|---|---|---|---|---|
+| (1) threshold only | 5% / 2% | 50% / 42% | 95% / 98% | 100% / 100% |
+| (2) any drop | 86% / 84% | 100% / 100% | 100% / 100% | 100% / 100% |
+| (3) current policy | 5% / 2% | 42% / 38% | 66% / 72% | 85% / 86% |
+| (4) policy + Holm | 5% / 2% | 27% / 17% | 49% / 46% | 64% / 70% |
+
+Catch rate: share of draws blocked on the metric after its per-case scores were lowered by that much (1000 draws each, on random ordered A/A pairs). Bounds are one-sided 95% Clopper-Pearson; the ordered pairs are not independent and get none.
+
+**What it shows.** On these 11 runs the A/A noise is small next to the 0.05 threshold. The SD of Δ is 0.018 for answer_correctness and 0.015 for tool_selection_accuracy, and the worst of 110 pairs is −0.041. As a result, the threshold alone had the same false blocks as the current policy (none in any sample; honest bound ≤ 45% on 5 disjoint pairs) and caught more real regressions above the threshold: 95–98% against 66–72% at −0.08, and 100% against 85–86% at −0.10. That is the trade-off of the 95% CI, measured. Here it gave no measurable protection and cost catches. Holm across the three blocking metrics cost more (64–70% at −0.10) for no measured gain, and stays out of the policy. Blocking on any drop is unusable: it blocked 95 of 110 A/A pairs. Not tested here: noisier settings (fewer cases, K=1), where the threshold alone would start to block unchanged agents, and drops spread evenly over cases rather than concentrated in a few.
+
+## 12. Power: how big a drop can the gate catch? (v0.3.0)
+
+`agentgate power --effect E [--cases N] [--repeats K] [--metric m]` simulates the gate's own rule
+(block when Δ < −t and the 95% CI excludes 0, `agentgate/gate/policy.py`) with its own seeded
+paired bootstrap (`agentgate/stats/bootstrap.py`), on per-case scores measured on real runs. By
+default the variance comes from the demo bundle: 5 golden runs of one agent version (bb3de7a4,
+`openai/gpt-5.4-mini`, judge `openai/gpt-5.2`), 50 cases × 3 repeats each. `--run ID` with
+`--database-url` reads other stored runs (read-only). No model is called. Runtime about 2 s.
+
+On the bundle (2000 draws × 10000 resamples, seed 20261127, threshold 0.05):
+
+| Metric | Cases × repeats | Power at a true drop of 0.05 | Smallest drop blocked with 80% power |
+|---|---|---|---|
+| answer_correctness | 50 × 3 | 48% | 0.062 |
+| tool_selection_accuracy | 50 × 3 | 35% | 0.057 |
+| retrieval_recall_at_5 | 42 × 3 | 38% | 0.054 |
+| groundedness (warn-only) | 42 × 3 | 48% | 0.061 |
+
+answer_correctness at other sizes (smallest drop blocked with 80% power):
+
+| Cases | 1 repeat | 3 repeats | 5 repeats |
+|---|---|---|---|
+| 20 | 0.120 | 0.068 | 0.062 |
+| 50 | | 0.062 | |
+| 100 | 0.063 | 0.057 | 0.057 |
+
+What it means: at the shipped size (50 cases × 3 repeats) the standard error of Δ is about
+0.014, so the significance bar (1.96 × 0.014 ≈ 0.027) is below the 0.05 threshold. The threshold,
+not the noise, decides what is caught: a true drop just over 0.05 is blocked about half the time,
+one of 0.06 or more at least 80% of the time. More cases or repeats barely help here; they matter
+below about 30 cases or with a single repeat. With no true change the simulated false-block rate
+is 0.0–0.1% (the A/A test measured 0 of 10, RESULTS.md §8).
+
+Limits: the variance is one agent's, on one judge and one dataset. The simulation assumes the drop
+is the same on every case; a drop concentrated on a few cases varies more, so real power is lower.
+Repeats are pooled across runs, so day-to-day drift of a metric is not modelled.
+
+The PR comment can show the same figure for each metric from the comparison's own CI, with the
+closed form `mde_from_interval` in `agentgate/stats/power.py`
+(MDE = max(t, 1.96·se) + 0.84·se, se = CI width / 3.92); it agrees with the simulation within a
+few thousandths at 50 × 3.
 
 ## How these reports are produced
 
