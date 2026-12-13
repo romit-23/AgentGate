@@ -118,3 +118,5 @@ Resolved in M4: git refs are scored through worktrees (`--baseline/--candidate`)
 - **"Regressed cases" in judge-free reports:** the list is driven by answer_correctness, so with `judge: none` it says "none" even when tool selection regressed. List flips from the gated deterministic metrics instead.
 - **`init` and CODEOWNERS:** `agentgate doctor` reports a gap without one; `init` could offer it given an owner name.
 - **The generated workflow's install line** (`uv venv && uv pip install "agentgate-ci>=0.3.0"`) is untested on GitHub Actions outside a uv project.
+- **HTTP agent environment (security review H1):** `agent.http.command` inherits the job's whole environment, including LLM keys and the database URL. Not new (the candidate's Python adapter already ran in-process), but an opt-in allowlist (`env_passthrough`) would narrow it.
+- **`edge-test --sizes` above a metric's mean** aborts the replay instead of reporting the cell as n/a.
