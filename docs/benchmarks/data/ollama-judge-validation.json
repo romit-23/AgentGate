@@ -1,0 +1,110 @@
+{
+  "sample_id": "ea0795cf0727f1aed4401724bba1846d4f931b0ff25c7f1474f4f5aaf83cbb18",
+  "judge_model": "ollama_chat/llama3.1:8b",
+  "judge_fingerprint": "700da989aeff38e5",
+  "dataset_id": "849908c4ca7e19feda8a1d0213762851e73490862b07179289c7c52a8e71f191",
+  "run_ids": [
+    "13859f54-7081-47f3-a21e-ea50b90bca80",
+    "3dcf42e4-1016-416f-ba2a-7e23e10cf5cd",
+    "50bff75e-7a67-47c8-976b-39c631154ad9",
+    "6cac1b6b-9323-40dd-b15a-87b3e6b27258",
+    "bf60238c-91ab-475f-a52b-05a4d036af65",
+    "d8929da9-b462-4f21-934e-74900fa5fa34",
+    "ebc985c0-0099-4b36-9f8f-67cbb311ed18",
+    "f025ec0d-85da-4e00-8807-9aa47e741ef8"
+  ],
+  "sample_size": 35,
+  "threshold": 0.7,
+  "target": 0.6,
+  "metrics": [
+    {
+      "metric": "answer_correctness",
+      "labeled": 35,
+      "unsure": 0,
+      "missing": 0,
+      "table": {
+        "both_pass": 21.0,
+        "judge_pass_human_fail": 4.0,
+        "judge_fail_human_pass": 3.0,
+        "both_fail": 7.0
+      },
+      "agreement": 0.8,
+      "kappa": 0.5242718446601944,
+      "kappa_ci": [
+        0.18981481481481488,
+        0.8073394495412843
+      ],
+      "population_fail_share": null,
+      "weighted_agreement": null,
+      "weighted_kappa": null,
+      "sweep": {
+        "0.5": 0.642126789366053,
+        "0.6": 0.642126789366053,
+        "0.7": 0.5242718446601944,
+        "0.8": 0.5471349353049908,
+        "0.9": 0.054054054054054036,
+        "1.0": 0.0
+      },
+      "disagreements": [
+        "a07",
+        "a08",
+        "a09",
+        "a21",
+        "a25",
+        "a26",
+        "a32"
+      ],
+      "by_origin": {},
+      "verdict": "fail"
+    },
+    {
+      "metric": "groundedness",
+      "labeled": 31,
+      "unsure": 0,
+      "missing": 0,
+      "table": {
+        "both_pass": 12.0,
+        "judge_pass_human_fail": 0.0,
+        "judge_fail_human_pass": 16.0,
+        "both_fail": 3.0
+      },
+      "agreement": 0.4838709677419355,
+      "kappa": 0.1267605633802818,
+      "kappa_ci": [
+        0.0,
+        0.305498981670061
+      ],
+      "population_fail_share": null,
+      "weighted_agreement": null,
+      "weighted_kappa": null,
+      "sweep": {
+        "0.5": 0.11004784688995213,
+        "0.6": 0.14364640883977892,
+        "0.7": 0.1267605633802818,
+        "0.8": 0.1267605633802818,
+        "0.9": 0.1267605633802818,
+        "1.0": 0.1267605633802818
+      },
+      "disagreements": [
+        "a02",
+        "a03",
+        "a05",
+        "a08",
+        "a10",
+        "a15",
+        "a16",
+        "a17",
+        "a18",
+        "a22",
+        "a23",
+        "a25",
+        "a27",
+        "a31",
+        "a33",
+        "a35"
+      ],
+      "by_origin": {},
+      "verdict": "fail"
+    }
+  ]
+}

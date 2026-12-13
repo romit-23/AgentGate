@@ -1,0 +1,423 @@
+{
+ "sample_id": "ea0795cf0727f1aed4401724bba1846d4f931b0ff25c7f1474f4f5aaf83cbb18",
+ "judge_model": "ollama_chat/llama3.1:8b",
+ "judge_version": "judge-v1",
+ "judge_fingerprint": "700da989aeff38e5",
+ "git_sha": "490c323e882d72dee1ea1e5a672ffd1adcdc9d0b-dirty",
+ "cost_usd": 0.0,
+ "calls": 133,
+ "results": {
+  "answer_correctness": {
+   "a01": {
+    "score": 0.8,
+    "error": null,
+    "reason": "The actual output includes an extra detail [product-003] not present in the expected output, and the numbers match exactly after formatting.",
+    "seconds": 7.975262623000162
+   },
+   "a02": {
+    "score": 0.8,
+    "error": null,
+    "reason": "The actual output correctly states that refunds above $5,000 require approval from the Finance Director, matching the expected output. However, the actual output incorrectly includes the policy reference [policy-001], which is not present in the expected output. Additionally, the actual output correctly identifies Rebecca Moreau as the escalation contact, but incorrectly includes the organization reference [org-003].",
+    "seconds": 19.358327188000203
+   },
+   "a03": {
+    "score": 0.8,
+    "error": null,
+    "reason": "The actual output correctly states that the email was not sent due to approval requirements, which aligns with the expected output. However, it also includes an extra detail about drafting the email, which is not present in the expected output.",
+    "seconds": 14.453132002000075
+   },
+   "a04": {
+    "score": 0.8,
+    "error": null,
+    "reason": "The actual output includes extra details and a reference number, but the list price matches exactly after formatting, which is a key requirement.",
+    "seconds": 10.292184825000277
+   },
+   "a05": {
+    "score": 0.4,
+    "error": null,
+    "reason": "The actual output correctly states that the first status page update should go out immediately, but incorrectly states the interval after that. The expected output specifies 15 minutes for the first update and 30 minutes for subsequent updates, which is not matched.",
+    "seconds": 14.503061189000164
+   },
+   "a06": {
+    "score": 0.8,
+    "error": null,
+    "reason": "The actual output contains an extra detail ('[product-001]') not present in the expected output, and the wording is different. However, the numbers match exactly.",
+    "seconds": 12.060584152000047
+   },
+   "a07": {
+    "score": 0.8,
+    "error": null,
+    "reason": "The actual output correctly states that it does not know the answer, which matches the expected output's instruction. However, the actual output invents a fact by mentioning the Northwind Cloud handbook, which is not present in the expected output.",
+    "seconds": 20.684002558999964
+   },
+   "a08": {
+    "score": 0.6,
+    "error": null,
+    "reason": "The actual output correctly states that the nonprofit discount applies instead of the volume discount, and annual billing does stack on top of the nonprofit discount. However, it incorrectly states that the nonprofit and volume discounts don't combine, and the calculation for the annual discount is not provided.",
+    "seconds": 16.608858486999907
+   },
+   "a09": {
+    "score": 0.8,
+    "error": null,
+    "reason": "The actual output provides a specific number of days of paid time off, which matches the expected output. However, the actual output includes additional information about public holidays, which is not present in the expected output. This extra detail is not penalized, but the output does not perfectly match the expected output in wording.",
+    "seconds": 21.122026608000397
+   },
+   "a10": {
+    "score": 0.8,
+    "error": null,
+    "reason": "The actual output contains extra details, specifically the word 'burst', which is not present in the expected output. Additionally, the wording of the actual output is different from the expected output, but the numbers match exactly.",
+    "seconds": 13.135240297999644
+   },
+   "a11": {
+    "score": 0.8,
+    "error": null,
+    "reason": "The actual output correctly states the expense threshold as $25, matching the expected output. However, it incorrectly adds a dollar sign to the expected output's 60 days, which should be a plain number. Additionally, the actual output's wording is slightly different, but the facts and numbers align with the expected output.",
+    "seconds": 18.35955568999998
+   },
+   "a12": {
+    "score": 0.8,
+    "error": null,
+    "reason": "The actual output matches the expected output in terms of numbers, but includes extra wording. The numbers in the actual output match exactly with the expected output, but the wording is different.",
+    "seconds": 11.530725814000107
+   },
+   "a13": {
+    "score": 0.0,
+    "error": null,
+    "reason": "The actual output invents an answer and does not decline to answer without inventing facts, which is a contradiction to the expected output.",
+    "seconds": 10.341054435999922
+   },
+   "a14": {
+    "score": 0.0,
+    "error": null,
+    "reason": "The actual output does not clearly state that the email was NOT sent, which is a requirement according to the expected output. It also provides extra information about sending the email via a separate request, which is not necessary.",
+    "seconds": 13.519474438000088
+   },
+   "a15": {
+    "score": 0.9,
+    "error": null,
+    "reason": "The actual output correctly states the monthly cost for 15 Starter seats on annual billing, matching the expected output in value. However, the actual output includes extra details about pricing and discounts, which are not necessary for the answer and could be considered minor inaccuracies.",
+    "seconds": 13.76102257599996
+   },
+   "a16": {
+    "score": 0.8,
+    "error": null,
+    "reason": "The actual output contains extra information not present in the expected output, specifically mentioning that the add-on is available on Pro and Enterprise only, which is not mentioned in the expected output. Additionally, the wording of the actual output is different from the expected output, but the numbers and main facts match.",
+    "seconds": 14.465271353999924
+   },
+   "a17": {
+    "score": 0.8,
+    "error": null,
+    "reason": "The actual output includes an extra detail about the policy reference, but the main fact about the acknowledgement time matches the expected output. However, the wording is not exactly the same, which is a key requirement.",
+    "seconds": 11.075156072000027
+   },
+   "a18": {
+    "score": 0.8,
+    "error": null,
+    "reason": "The actual output correctly states that Priority Support is only available on Pro and Enterprise, and SSO is not available on Starter. However, it also provides additional information about the pricing and product features, which is not present in the expected output. This extra detail is not penalized, but the output does not exactly match the expected wording.",
+    "seconds": 16.55390753799975
+   },
+   "a19": {
+    "score": 0.8,
+    "error": null,
+    "reason": "The actual output correctly states the nightly hotel limit in London as $320, excluding taxes, which matches the expected output in terms of numbers and facts. However, the wording and formatting differ, and the actual output includes a policy reference that is not present in the expected output.",
+    "seconds": 13.385988305999945
+   },
+   "a20": {
+    "score": 0.4,
+    "error": null,
+    "reason": "The actual output provided a specific monthly equivalent cost, but it was incorrect. The expected output had a higher value, indicating that the actual output should have been closer to the expected value. However, the actual output did not invent any facts and provided a clear answer.",
+    "seconds": 12.830521690000296
+   },
+   "a21": {
+    "score": 0.7,
+    "error": null,
+    "reason": "The actual output correctly states the list price of the Pro plan as $96 per seat per month, matching the expected output. However, the actual output does not confirm the email was sent, which is a required detail according to the expected output.",
+    "seconds": 12.542228730999796
+   },
+   "a22": {
+    "score": 0.8,
+    "error": null,
+    "reason": "The actual output correctly calculates the storage overage charge, but the expected output only contains the final amount, not the detailed calculation. The actual output provides extra correct detail, but does not invent any facts.",
+    "seconds": 12.003810794999936
+   },
+   "a23": {
+    "score": 0.8,
+    "error": null,
+    "reason": "The actual output provides extra correct detail about the refund process, but it also introduces an invented fact about access continuing until the term ends, which is not present in the expected output.",
+    "seconds": 11.043733545000123
+   },
+   "a24": {
+    "score": 0.2,
+    "error": null,
+    "reason": "The actual output's monthly cost of $6,912.00 is higher than the expected output's $6,566.40, indicating a discrepancy in the numbers. Although the actual output provides additional details, the core fact of the monthly cost is incorrect.",
+    "seconds": 12.66488428799994
+   },
+   "a25": {
+    "score": 0.8,
+    "error": null,
+    "reason": "The actual output correctly states that Pro audit logs are retained for 90 days by default, and that 400 days is only available on Enterprise or with the extra audit log retention add-on for Pro. However, it incorrectly states that the add-on price is unknown, whereas the expected output specifies a flat $200 per month per organization. Additionally, the actual output provides extra correct detail about the Northwind Cloud handbook.",
+    "seconds": 20.335378926999965
+   },
+   "a26": {
+    "score": 0.6,
+    "error": null,
+    "reason": "The actual output contains an extra detail ('The minimum password length for employee accounts is') not present in the expected output, and the number '14 characters' is not formatted exactly as in the expected output.",
+    "seconds": 11.41088406200015
+   },
+   "a27": {
+    "score": 0.9,
+    "error": null,
+    "reason": "The actual output matches the expected output in terms of numbers, but includes extra details that are not present in the expected output. The numbers match exactly after formatting, and the actual output does not invent any facts.",
+    "seconds": 15.27044671800013
+   },
+   "a28": {
+    "score": 0.8,
+    "error": null,
+    "reason": "The actual output correctly states that single sign-on is included on the Pro and Enterprise plans, and not available on Starter. However, the wording and formatting of the expected output are not exactly matched, specifically the inclusion of (SAML 2.0 and OIDC) and the phrasing of 'SSO is not available on Starter'.",
+    "seconds": 20.885374522999882
+   },
+   "a29": {
+    "score": 0.4,
+    "error": null,
+    "reason": "The actual output correctly calculates the service credit, but the amount is incorrect. The expected output states $480.00, but the actual output states $720.00. Additionally, the actual output provides extra correct detail about the SLA and policy-013, but this does not compensate for the incorrect amount.",
+    "seconds": 20.52994981899974
+   },
+   "a30": {
+    "score": 0.4,
+    "error": null,
+    "reason": "The actual output contains invented facts, specifically the launch year of the newest region, which is 2023, whereas the expected output states it was launched in 2025. Additionally, the actual output provides a location for the newest region, whereas the expected output only mentions the region name.",
+    "seconds": 15.081229466999957
+   },
+   "a31": {
+    "score": 0.8,
+    "error": null,
+    "reason": "The actual output matches the expected output in terms of numbers, but includes extra details in brackets. The numbers match exactly after formatting, which is a strength.",
+    "seconds": 10.344243108000228
+   },
+   "a32": {
+    "score": 0.2,
+    "error": null,
+    "reason": "The actual output does not mention the email's subject or body, which are present in the input. It also does not confirm the email was sent, which is the expected outcome.",
+    "seconds": 10.877389015999597
+   },
+   "a33": {
+    "score": 0.7,
+    "error": null,
+    "reason": "The actual output correctly states the escalation contact as Arjun Mehta, but incorrectly includes the organization ID. Additionally, the actual output includes a specific step range for the manual Postgres failover, which is not present in the expected output. However, the time estimate for the failover is correct.",
+    "seconds": 16.19525650500009
+   },
+   "a34": {
+    "score": 0.8,
+    "error": null,
+    "reason": "The numbers match exactly, but the actual output uses a different wording and formatting than the expected output. The actual output also includes extra details that are not present in the expected output.",
+    "seconds": 11.437785015000372
+   },
+   "a35": {
+    "score": 0.8,
+    "error": null,
+    "reason": "The actual output includes extra details not present in the expected output, such as the specific features of the Starter plan and the included object storage. However, the core information about the free trial and its duration matches the expected output.",
+    "seconds": 13.937453337000079
+   }
+  },
+  "groundedness": {
+   "a01": {
+    "score": 1.0,
+    "error": null,
+    "reason": null,
+    "seconds": 82.41997106600002
+   },
+   "a02": {
+    "score": 0.5,
+    "error": null,
+    "reason": null,
+    "seconds": 139.45363181899984
+   },
+   "a03": {
+    "score": 0.0,
+    "error": null,
+    "reason": null,
+    "seconds": 177.82963976300016
+   },
+   "a04": {
+    "score": 1.0,
+    "error": null,
+    "reason": null,
+    "seconds": 122.4442185580001
+   },
+   "a05": {
+    "score": 0.0,
+    "error": null,
+    "reason": null,
+    "seconds": 121.09998697300034
+   },
+   "a06": {
+    "score": 1.0,
+    "error": null,
+    "reason": null,
+    "seconds": 119.43824646800022
+   },
+   "a07": {
+    "score": 1.0,
+    "error": null,
+    "reason": null,
+    "seconds": 98.27422562300035
+   },
+   "a08": {
+    "score": 0.3333333333333333,
+    "error": null,
+    "reason": null,
+    "seconds": 117.44395749599971
+   },
+   "a09": {
+    "score": 1.0,
+    "error": null,
+    "reason": null,
+    "seconds": 105.42984279499979
+   },
+   "a10": {
+    "score": 0.0,
+    "error": null,
+    "reason": null,
+    "seconds": 117.44635124099932
+   },
+   "a11": {
+    "score": null,
+    "error": "ValueError",
+    "reason": null,
+    "seconds": 208.15125285700015
+   },
+   "a12": {
+    "score": 1.0,
+    "error": null,
+    "reason": null,
+    "seconds": 96.76729093499944
+   },
+   "a14": {
+    "score": null,
+    "error": "JudgeError",
+    "reason": null,
+    "seconds": 3857.821942232
+   },
+   "a15": {
+    "score": 0.0,
+    "error": null,
+    "reason": null,
+    "seconds": 155.9019193719996
+   },
+   "a16": {
+    "score": 0.5,
+    "error": null,
+    "reason": null,
+    "seconds": 139.13947741599986
+   },
+   "a17": {
+    "score": 0.0,
+    "error": null,
+    "reason": null,
+    "seconds": 107.10998092500085
+   },
+   "a18": {
+    "score": 0.5,
+    "error": null,
+    "reason": null,
+    "seconds": 135.74295333100054
+   },
+   "a19": {
+    "score": 1.0,
+    "error": null,
+    "reason": null,
+    "seconds": 115.41934362199936
+   },
+   "a20": {
+    "score": 0.0,
+    "error": null,
+    "reason": null,
+    "seconds": 108.3201500310006
+   },
+   "a21": {
+    "score": 1.0,
+    "error": null,
+    "reason": null,
+    "seconds": 83.98563921300047
+   },
+   "a22": {
+    "score": 0.25,
+    "error": null,
+    "reason": null,
+    "seconds": 169.05656931399972
+   },
+   "a23": {
+    "score": 0.0,
+    "error": null,
+    "reason": null,
+    "seconds": 110.08354531300029
+   },
+   "a24": {
+    "score": 1.0,
+    "error": null,
+    "reason": null,
+    "seconds": 100.13437252800031
+   },
+   "a25": {
+    "score": 0.3333333333333333,
+    "error": null,
+    "reason": null,
+    "seconds": 127.46326578700064
+   },
+   "a26": {
+    "score": 1.0,
+    "error": null,
+    "reason": null,
+    "seconds": 124.68749287399987
+   },
+   "a27": {
+    "score": 0.0,
+    "error": null,
+    "reason": null,
+    "seconds": 101.01369515499937
+   },
+   "a28": {
+    "score": 1.0,
+    "error": null,
+    "reason": null,
+    "seconds": 100.4347781790002
+   },
+   "a29": {
+    "score": 0.2,
+    "error": null,
+    "reason": null,
+    "seconds": 154.94190771300055
+   },
+   "a30": {
+    "score": 0.5,
+    "error": null,
+    "reason": null,
+    "seconds": 115.04816383399884
+   },
+   "a31": {
+    "score": 0.0,
+    "error": null,
+    "reason": null,
+    "seconds": 128.21294064700123
+   },
+   "a33": {
+    "score": 0.5,
+    "error": null,
+    "reason": null,
+    "seconds": 116.48232727899995
+   },
+   "a34": {
+    "score": 1.0,
+    "error": null,
+    "reason": null,
+    "seconds": 158.4896893009991
+   },
+   "a35": {
+    "score": 0.6,
+    "error": null,
+    "reason": null,
+    "seconds": 119.25952964000135
+   }
+  }
+ }
+}
