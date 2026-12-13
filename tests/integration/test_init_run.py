@@ -111,11 +111,6 @@ def test_init_then_run_with_no_api_key(repo: Path, test_settings: Settings) -> N
     assert all(m["security_pass"] == 1.0 for _, m in security)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="gating an HTTP agent outside this repo needs the lead's fix: gate/versions.py "
-    "_check_adapter and cli._check_agent_root expect the adapter's .py inside the version tree",
-)
 def test_gate_blocks_a_broken_commit(repo: Path) -> None:
     agent = repo / "agent.py"
     text = agent.read_text(encoding="utf-8")

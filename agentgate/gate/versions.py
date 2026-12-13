@@ -17,7 +17,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
-from agentgate.config import ConfigError
+from agentgate.config import HTTP_ADAPTER, ConfigError
 from agentgate.provenance import git_sha, run_git
 
 logger = logging.getLogger(__name__)
@@ -49,6 +49,10 @@ def _adapter_file(adapter: str) -> Path:
 
 
 def _check_adapter(m: Materialized, adapter: str) -> None:
+    if adapter == HTTP_ADAPTER:
+        # The adapter ships with agentgate; the agent's own code is the version's tree, started
+        # there by agent.http.command and hashed through agent.http.code_paths.
+        return
     rel = _adapter_file(adapter)
     if not (m.root / rel).is_file():
         raise ConfigError(

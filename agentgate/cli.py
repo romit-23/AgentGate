@@ -18,6 +18,7 @@
   check run (ADR 0007). Exit 1 on block (or warn with --fail-on-warn) or if posting failed.
 - `agentgate judge-sample | judge-label | judge-validate`: check the judge against human labels.
 - `agentgate load`: canary isolation and load test against a running agent API.
+- `agentgate init`: scaffold a judge-free gate for an HTTP agent (config, samples, workflow).
 - `agentgate dataset validate FILE`: check a JSONL dataset (line-numbered errors).
 - `agentgate doctor`: check the repository's gate setup (CODEOWNERS, workflows, judge pin).
 - `agentgate edge-test`: replay stored A/A runs through four gates (false blocks, catch rates).
@@ -90,6 +91,7 @@ from agentgate.reads import DecisionDetail, PostgresReader, Reader, parse_uuid  
 from agentgate.reporters.json_report import GateReport, render_json  # noqa: E402
 from agentgate.reporters.markdown import render_markdown  # noqa: E402
 from agentgate.runner import EvalRunner, RunSummary  # noqa: E402
+from agentgate.scaffold import register as init_register  # noqa: E402
 from agentgate.scorers.aggregate import MetricValue  # noqa: E402
 from agentgate.scorers.case_scorer import CaseScorer  # noqa: E402
 from agentgate.scorers.factory import build_scorer  # noqa: E402
@@ -121,6 +123,7 @@ dataset_commands.register(app)
 doctor_register(app)
 power_command.register(app)
 headtohead.register(app)
+init_register(app)
 
 
 @app.callback()
@@ -1277,7 +1280,10 @@ async def _score_one(
 
 
 def _check_agent_root(plan: RunPlan, agent_root: Path) -> None:
-    """The adapter must come from --agent-root, or the wrong version would be scored silently."""
+    """The adapter must come from --agent-root, or the wrong version would be scored silently.
+    The HTTP adapter is part of agentgate: its agent runs from the version's tree instead."""
+    if plan.adapter_cls is HttpAdapter:
+        return
     module = sys.modules.get(plan.adapter_cls.__module__)
     origin = getattr(module, "__file__", None)
     if origin is None or not Path(origin).resolve().is_relative_to(agent_root):

@@ -2,8 +2,8 @@
 #
 # NEEDS agentgate-ci 0.3.0 or later: `judge: none` and the HTTP adapter are new in 0.3.0, and
 # the gate fails with a config error on 0.2.0. It also needs an agentgate-action release made
-# for 0.3.0: v0.2.0 of the action skips the gate when no LLM API key is set, and judge-free
-# mode needs none.
+# for 0.3.0 (its `require-llm-key` input): v0.2.0 skips the gate when no LLM API key is set,
+# and judge-free mode needs none.
 #
 # On every pull request the action checks out the PR's BASE, so a PR can't loosen the gate
 # that judges it, scores the base and the head on agentgate.yaml's datasets, and posts one
@@ -53,6 +53,8 @@ jobs:
           config: @@CONFIG@@
           # The files that make up the agent: a PR that changes none of them isn't gated.
           paths: @@PATHS@@
+          # judge: none needs no LLM key: don't skip the gate when none is set.
+          require-llm-key: "false"
           # Installs agentgate (and your agent's dependencies, if it has any) into .venv; the
           # gate then runs as `uv run agentgate`. In a uv project that lists agentgate-ci,
           # remove this line to use the default (`uv sync --frozen`).
