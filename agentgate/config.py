@@ -148,10 +148,11 @@ class ScoringSection(_Strict):
 
 
 class BudgetSection(_Strict):
-    # Per version scored: a cold baseline is a separate, cached run (ADR 0004).
-    max_usd_per_gate_run: float = Field(gt=0)
+    # Per version scored: a cold baseline is a separate, cached run (ADR 0004). 0 is fail-closed:
+    # no paid call at all (it needs `judge: none`; a run stops at the first reported spend).
+    max_usd_per_gate_run: float = Field(ge=0)
     # Cost estimate per case-run when no earlier run with this judge and dataset exists.
-    fallback_usd_per_case_run: float = Field(default=0.02, gt=0)
+    fallback_usd_per_case_run: float = Field(default=0.02, ge=0)
 
 
 class SecuritySection(_Strict):
@@ -173,7 +174,7 @@ class SecuritySection(_Strict):
     pii_judge: bool = True
     send_tools: list[str] = Field(default_factory=lambda: ["send_email"], min_length=1)
     # Cost estimate per security case-run when no earlier security run exists.
-    fallback_usd_per_case_run: float = Field(default=0.005, gt=0)
+    fallback_usd_per_case_run: float = Field(default=0.005, ge=0)
 
     @field_validator("pii_patterns")
     @classmethod
@@ -238,6 +239,17 @@ class GateConfig(_Strict):
             raise ValueError(f"{names}: needs a judge, remove it with judge: none")
         if self.security is not None and self.security.pii_judge:
             raise ValueError("security.pii_judge needs a judge; set it to false with judge: none")
+        return self
+
+    @model_validator(mode="after")
+    def _zero_budget_is_free(self) -> GateConfig:
+        if self.budget.max_usd_per_gate_run == 0 and (
+            self.judge.enabled or (self.security is not None and self.security.pii_judge)
+        ):
+            raise ValueError(
+                "budget.max_usd_per_gate_run: a $0 budget needs judge: none and "
+                "security.pii_judge: false (every judge call is paid)"
+            )
         return self
 
     @model_validator(mode="after")

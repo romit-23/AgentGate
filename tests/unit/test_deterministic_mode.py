@@ -36,6 +36,7 @@ from tests.unit.fakes import (
 )
 
 REPO = Path(__file__).resolve().parents[2]
+EXAMPLE = REPO / "examples" / "configs" / "deterministic.yaml"
 RUN_ID = "11111111-2222-3333-4444-555555555555"
 
 
@@ -136,6 +137,21 @@ def test_judge_differs_is_skipped_without_a_judge(tmp_path: Path) -> None:
     cfg = _load(tmp_path)
     assert_judge_differs(cfg, "none")  # nothing to compare: no judge model
     assert_judge_differs(cfg, "openai/gpt-5.4-mini")
+
+
+def test_example_config_loads() -> None:
+    cfg = load_config(EXAMPLE, settings=_settings())
+    assert cfg.judge.enabled is False
+    assert cfg.budget.max_usd_per_gate_run == 0
+    assert cfg.security is not None and cfg.security.pii_judge is False
+    assert set(cfg.gates) == {
+        "tool_selection_accuracy",
+        "retrieval_recall_at_5",
+        "latency_p95",
+        "cost_per_success",
+        "security_pass_rate",
+    }
+    assert cfg.dataset.is_file()
 
 
 # --- fingerprints -----------------------------------------------------------------------------
