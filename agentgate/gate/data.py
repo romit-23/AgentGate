@@ -19,7 +19,7 @@ from typing import Literal
 from pydantic import BaseModel
 
 from agentgate.adapters.base import AgentVersion
-from agentgate.scorers.aggregate import TIMEOUT_KIND
+from agentgate.scorers.aggregate import TIMEOUT_KIND, is_success
 
 
 class CaseRow(BaseModel):
@@ -87,12 +87,12 @@ class RunData:
             out[r.case_id].append(r.cost_usd)
         return dict(out)
 
-    def successes(self, threshold: float) -> dict[str, list[float]]:
-        """Per scored row: 1.0 if answer_correctness >= threshold, else 0.0 (None counts as 0)."""
+    def successes(self, threshold: float | None) -> dict[str, list[float]]:
+        """Per scored row: 1.0 if it is a success (`is_success`; threshold None = no judge)."""
         out: dict[str, list[float]] = defaultdict(list)
         for r in self._scored():
-            score = r.metrics.get("answer_correctness")
-            out[r.case_id].append(1.0 if score is not None and score >= threshold else 0.0)
+            ok = is_success(r.metrics, r.error, success_threshold=threshold)
+            out[r.case_id].append(1.0 if ok else 0.0)
         return dict(out)
 
     def infra_rate(self) -> float:

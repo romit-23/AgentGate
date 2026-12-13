@@ -14,7 +14,7 @@ from typing import Any, Literal
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
-from agentgate.scorers.rubrics import JUDGE_PROMPTS
+from agentgate.scorers.rubrics import JUDGE_NONE, JUDGE_PROMPTS
 from agentgate.settings import GateSettings
 
 logger = logging.getLogger(__name__)
@@ -60,7 +60,14 @@ class AgentSection(_Strict):
     adapter: str = Field(pattern=r"^[\w.]+:\w+$")
 
 
+# Gates that only the LLM judge can measure: not allowed with `judge: none`.
+JUDGE_METRICS = frozenset({"answer_correctness", "groundedness"})
+
+
 class JudgeSection(_Strict):
+    """The pinned judge, or none (`judge: none`, deterministic-only mode: model and version are
+    both JUDGE_NONE, no judge client is built and the judge metrics are skipped)."""
+
     model: str = Field(min_length=1)
     version: str
     temperature: float = 0.0
@@ -77,9 +84,20 @@ class JudgeSection(_Strict):
     @field_validator("version")
     @classmethod
     def _known(cls, value: str) -> str:
-        if value not in JUDGE_PROMPTS:
+        if value != JUDGE_NONE and value not in JUDGE_PROMPTS:
             raise ValueError(f"unknown judge version {value!r} (known: {sorted(JUDGE_PROMPTS)})")
         return value
+
+    @model_validator(mode="after")
+    def _none_goes_with_none(self) -> JudgeSection:
+        if (self.model == JUDGE_NONE) != (self.version == JUDGE_NONE):
+            raise ValueError("no judge is written `judge: none` (model: none needs version: none)")
+        return self
+
+    @property
+    def enabled(self) -> bool:
+        """False for `judge: none`: no judge calls, judge metrics skipped."""
+        return self.model != JUDGE_NONE
 
 
 class GateRule(_Strict):
@@ -200,6 +218,28 @@ class GateConfig(_Strict):
     policy: PolicySection = Field(default_factory=PolicySection)
     security: SecuritySection | None = None
 
+    @model_validator(mode="before")
+    @classmethod
+    def _judge_none(cls, data: Any) -> Any:
+        """`judge: none` is shorthand for a judge section with model and version `none`."""
+        if isinstance(data, dict) and isinstance(data.get("judge"), str):
+            if data["judge"].strip().lower() != JUDGE_NONE:
+                raise ValueError("judge must be a mapping or `none`")
+            return {**data, "judge": {"model": JUDGE_NONE, "version": JUDGE_NONE}}
+        return data
+
+    @model_validator(mode="after")
+    def _judge_metrics_need_a_judge(self) -> GateConfig:
+        if self.judge.enabled:
+            return self
+        judged = sorted(JUDGE_METRICS & set(self.gates))
+        if judged:
+            names = ", ".join(f"gates.{n}" for n in judged)
+            raise ValueError(f"{names}: needs a judge, remove it with judge: none")
+        if self.security is not None and self.security.pii_judge:
+            raise ValueError("security.pii_judge needs a judge; set it to false with judge: none")
+        return self
+
     @model_validator(mode="after")
     def _security_configured(self) -> GateConfig:
         if (self.security_suite is None) != (self.security is None):
@@ -218,6 +258,12 @@ class GateConfig(_Strict):
             if name not in RELATIVE_METRICS and rule.max_regression is None:
                 raise ValueError(f"gates.{name} needs max_regression")
         return self
+
+
+def success_threshold(cfg: GateConfig) -> float | None:
+    """What counts as a success (cost_per_success): answer_correctness at or above this, or,
+    without a judge (None), a case-run that ended without an agent error."""
+    return cfg.scoring.success_threshold if cfg.judge.enabled else None
 
 
 def _describe(exc: ValidationError) -> str:
@@ -252,12 +298,15 @@ def load_config(path: Path, *, settings: GateSettings) -> GateConfig:
     if cfg.security_suite is not None and not cfg.security_suite.is_file():
         raise ConfigError(f"security suite not found: {cfg.security_suite}")
 
-    if settings.judge_model and settings.judge_model.strip() != cfg.judge.model:
+    if not cfg.judge.enabled and (settings.judge_model or settings.judge_version):
+        # No judge runs, so the environment can't make one run silently.
+        logger.warning("config.env_ignored", extra={"setting": "JUDGE_MODEL/JUDGE_VERSION"})
+    elif settings.judge_model and settings.judge_model.strip() != cfg.judge.model:
         raise ConfigError(
             f"JUDGE_MODEL in the environment ({settings.judge_model}) does not match "
             f"agentgate.yaml ({cfg.judge.model})"
         )
-    if settings.judge_version and settings.judge_version.strip() != cfg.judge.version:
+    elif settings.judge_version and settings.judge_version.strip() != cfg.judge.version:
         raise ConfigError(
             f"JUDGE_VERSION in the environment ({settings.judge_version}) does not match "
             f"agentgate.yaml ({cfg.judge.version})"
@@ -274,8 +323,8 @@ def load_config(path: Path, *, settings: GateSettings) -> GateConfig:
 
 
 def assert_judge_differs(cfg: GateConfig, agent_model: str) -> None:
-    """PRD 7.4: the judge must be a different model from the agent under test."""
-    if cfg.judge.model.strip().lower() == agent_model.strip().lower():
+    """PRD 7.4: the judge must be a different model from the agent under test (no judge: no-op)."""
+    if cfg.judge.enabled and cfg.judge.model.strip().lower() == agent_model.strip().lower():
         raise ConfigError(
             f"judge model must differ from the agent model (both are {agent_model!r})"
         )

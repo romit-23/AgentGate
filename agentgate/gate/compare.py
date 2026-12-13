@@ -22,7 +22,7 @@ from typing import Literal
 import numpy as np
 from pydantic import BaseModel
 
-from agentgate.config import RELATIVE_METRICS, GateConfig, metric_key
+from agentgate.config import RELATIVE_METRICS, GateConfig, metric_key, success_threshold
 from agentgate.gate.data import RunData
 from agentgate.stats.bootstrap import (
     IndexArray,
@@ -184,7 +184,7 @@ def _absolute(
 def _relative(
     name: str, base: RunData, cand: RunData, cfg: GateConfig, idx: _IndexFn
 ) -> MetricComparison:
-    threshold = cfg.scoring.success_threshold
+    threshold = success_threshold(cfg)
     if name == "latency_p95":
         b_lat, c_lat = base.latencies(), cand.latencies()
         ids = sorted(set(b_lat) & set(c_lat))

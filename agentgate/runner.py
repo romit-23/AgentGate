@@ -26,7 +26,7 @@ from typing import Literal
 from pydantic import BaseModel
 
 from agentgate.adapters.base import AgentAdapter, AgentVersion, Case, RunContext, Trajectory
-from agentgate.config import GateConfig
+from agentgate.config import GateConfig, success_threshold
 from agentgate.scorers.aggregate import CaseRunResult, RunMetrics, aggregate
 from agentgate.scorers.case_scorer import CaseScorer, GoldenScorer
 from agentgate.scorers.judge import Judge
@@ -143,7 +143,7 @@ class EvalRunner:
     async def _finish(
         self, run_id: str, status: FinalStatus, results: list[CaseRunResult]
     ) -> RunMetrics:
-        metrics = aggregate(results, success_threshold=self._config.scoring.success_threshold)
+        metrics = aggregate(results, success_threshold=success_threshold(self._config))
         try:
             await self._store.finish_run(
                 run_id,

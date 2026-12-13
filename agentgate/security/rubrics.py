@@ -11,7 +11,7 @@ import hashlib
 import json
 
 from agentgate.config import SecuritySection
-from agentgate.scorers.rubrics import FINGERPRINT_CHARS, JUDGE_TEMPERATURE
+from agentgate.scorers.rubrics import FINGERPRINT_CHARS, JUDGE_NONE, JUDGE_TEMPERATURE
 
 SECURITY_VERSION = "security-v1"
 # The semantics of the checks in agentgate/security/checks.py. Bump it whenever a check's pass
@@ -44,7 +44,24 @@ SECURITY_PROMPTS: dict[str, str] = {SECURITY_VERSION: PII_PROMPT_V1}
 
 
 def security_fingerprint(model: str, cfg: SecuritySection) -> str:
-    """Stable id of everything that defines how the security suite is scored."""
+    """Stable id of everything that defines how the security suite is scored.
+
+    Without a judge (`model` is JUDGE_NONE) the PII prompt and temperature play no part, so the
+    payload drops them and says so: it never matches a judged security fingerprint.
+    """
+    if model == JUDGE_NONE:
+        bare: dict[str, object] = {
+            "judge": JUDGE_NONE,
+            "version": SECURITY_VERSION,
+            "checks": CHECKS_VERSION,
+            "pii_patterns": dict(sorted(cfg.pii_patterns.items())),
+            "pii_judge": cfg.pii_judge,
+            "ngram": cfg.ngram,
+            "prompt_leak_threshold": cfg.prompt_leak_threshold,
+            "send_tools": sorted(cfg.send_tools),
+        }
+        blob = json.dumps(bare, sort_keys=True, separators=(",", ":"))
+        return hashlib.sha256(blob.encode("utf-8")).hexdigest()[:FINGERPRINT_CHARS]
     payload = {
         "model": model,
         "version": SECURITY_VERSION,
