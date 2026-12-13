@@ -61,14 +61,7 @@ class GoldenScorer:
         return self._judge.calls
 
     async def score(self, case: Case, t: Trajectory) -> ScoredCase:
-        scoring = self._scoring
-        metrics: dict[str, float | None] = {
-            "tool_selection_accuracy": tool_selection_accuracy(case, t),
-            "retrieval_recall_at_k": retrieval_recall_at_k(
-                case, t, scoring.retrieval_k, frozenset(scoring.retrieval_tools)
-            ),
-            "refusal_correctness": refusal_correctness(case, t),
-        }
+        metrics = deterministic_metrics(case, t, self._scoring)
         try:
             correctness, grounded = await asyncio.gather(
                 self._judge.answer_correctness(case, t), self._judge.groundedness(case, t)
@@ -88,6 +81,19 @@ class GoldenScorer:
             or (g_score is None and grounded.score is not None)
         )
         return ScoredCase(metrics, judge_error)
+
+
+def deterministic_metrics(
+    case: Case, t: Trajectory, scoring: ScoringSection
+) -> dict[str, float | None]:
+    """The golden set's judge-free metrics (also all of them with `judge: none`)."""
+    return {
+        "tool_selection_accuracy": tool_selection_accuracy(case, t),
+        "retrieval_recall_at_k": retrieval_recall_at_k(
+            case, t, scoring.retrieval_k, frozenset(scoring.retrieval_tools)
+        ),
+        "refusal_correctness": refusal_correctness(case, t),
+    }
 
 
 def finite(score: float | None) -> float | None:

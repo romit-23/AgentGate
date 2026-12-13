@@ -15,6 +15,10 @@ JUDGE_TEMPERATURE = 0.0
 FINGERPRINT_CHARS = 16
 # Bump when judge.tool_evidence() changes: it is part of what the judge sees.
 TOOL_EVIDENCE_FORMAT = 1
+# `judge: none` (deterministic-only mode): no judge model and no judge prompts. Its fixed
+# fingerprint keeps deterministic runs and judged runs apart in the baseline cache.
+JUDGE_NONE = "none"
+JUDGE_NONE_FINGERPRINT = "judge-none"
 
 
 @dataclass(frozen=True)
@@ -74,7 +78,14 @@ JUDGE_PROMPTS: dict[str, JudgePrompts] = {
 
 
 def judge_fingerprint(model: str, judge_version: str) -> str:
-    """Stable id of everything that defines the judge. KeyError for an unknown version."""
+    """Stable id of everything that defines the judge. KeyError for an unknown version.
+
+    Without a judge (`judge: none`) it is the fixed JUDGE_NONE_FINGERPRINT.
+    """
+    if judge_version == JUDGE_NONE or model == JUDGE_NONE:
+        if (model, judge_version) != (JUDGE_NONE, JUDGE_NONE):
+            raise KeyError(f"judge {model!r} {judge_version!r}: none goes with none")
+        return JUDGE_NONE_FINGERPRINT
     prompts = JUDGE_PROMPTS[judge_version]
     payload = {
         "model": model,

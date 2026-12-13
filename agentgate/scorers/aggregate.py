@@ -9,12 +9,13 @@ agent's own time limit (`timeout`) still count in latency_p95: a candidate that 
 show up there even when its slowest runs time out.
 
 cost_total_usd and cost_per_success are agent spend only (all attempts); judge spend is reported
-separately by the runner.
+separately by the runner. What counts as a success is `is_success`.
 """
 
 from __future__ import annotations
 
 from collections import defaultdict
+from collections.abc import Mapping
 from dataclasses import dataclass
 from statistics import fmean
 
@@ -87,7 +88,22 @@ def _mean(values: list[float | None]) -> MetricValue:
     return MetricValue(value=fmean(present) if present else None, n=len(present))
 
 
-def aggregate(results: list[CaseRunResult], *, success_threshold: float) -> RunMetrics:
+def is_success(
+    metrics: Mapping[str, float | None], error: str | None, *, success_threshold: float | None
+) -> bool:
+    """One scored (non-infra) case-run's success, for cost_per_success.
+
+    With a judge: answer_correctness at or above `success_threshold` (a missing score is not a
+    success). Without one (`judge: none`, threshold None): the case-run ended without an agent
+    error (step limit, token budget, tool error...).
+    """
+    if success_threshold is None:
+        return error is None
+    score = metrics.get("answer_correctness")
+    return score is not None and score >= success_threshold
+
+
+def aggregate(results: list[CaseRunResult], *, success_threshold: float | None) -> RunMetrics:
     scored = [r for r in results if not r.infra_error]
     means = {name: _mean([r.metrics.get(name) for r in scored]) for name in QUALITY_METRICS}
 
@@ -100,9 +116,7 @@ def aggregate(results: list[CaseRunResult], *, success_threshold: float) -> RunM
 
     cost_total = sum(r.total_cost for r in results)
     successes = sum(
-        1
-        for r in scored
-        if (score := r.metrics.get("answer_correctness")) is not None and score >= success_threshold
+        1 for r in scored if is_success(r.metrics, r.error, success_threshold=success_threshold)
     )
 
     by_category: dict[str, list[float | None]] = defaultdict(list)
