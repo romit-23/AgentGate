@@ -595,7 +595,7 @@ def _pct(x: float) -> str:
 def _block_cell(row: SampleRow, g: GateName) -> str:
     bound = row.bound[g]
     text = f"{row.blocked[g]} of {row.pairs}"
-    return text if bound is None else f"{text} (≤ {_pct(bound)})"
+    return text if bound is None or bound >= 1 else f"{text} (≤ {_pct(bound)})"
 
 
 def _sample_title(row: SampleRow) -> str:
@@ -764,6 +764,8 @@ def render_fragment(r: HeadToHeadReport, *, report_link: str | None = None) -> s
         for name in ("ordered", "sequential", "disjoint")
     )
     full = f"Full report: [{report_link}]({report_link}). " if report_link else ""
+    metrics = list(dict.fromkeys(c.metric for c in r.catch))
+    cell = {(c.metric, c.size): c for c in r.catch}
     lines = [
         "## Head-to-head replay of four gates (v0.3.0)",
         "",
@@ -771,31 +773,30 @@ def render_fragment(r: HeadToHeadReport, *, report_link: str | None = None) -> s
         f"{n} stored runs of version `{r.version_id[:16]}`, $0 (no model calls).",
         "",
         "| Gate | False blocks: "
-        + " | ".join(
-            [
-                f"{ordered.pairs} ordered pairs (not independent)",
-                f"{sequential.pairs} sequential",
-                f"{disjoint.pairs} disjoint",
-            ]
-        )
-        + " | "
-        + " | ".join(
-            f"{m.replace('_', ' ')} −{s:.2f}"
-            for m in dict.fromkeys(c.metric for c in r.catch)
-            for s in r.sizes
-        )
-        + " |",
-        "|---" * (4 + len(r.catch)) + "|",
-    ]
-    for g in GATES:
-        cells = [_block_cell(s, g) for s in (ordered, sequential, disjoint)]
-        cells += [_pct(c.caught[g]) for c in r.catch]
-        lines.append(f"| {GATE_LABELS[g]} | " + " | ".join(cells) + " |")
-    lines += [
+        f"{ordered.pairs} ordered pairs (not independent) | {sequential.pairs} sequential trials "
+        f"| {disjoint.pairs} disjoint pairs |",
+        "|---|---|---|---|",
+        *(
+            f"| {GATE_LABELS[g]} | "
+            + " | ".join(_block_cell(s, g) for s in (ordered, sequential, disjoint))
+            + " |"
+            for g in GATES
+        ),
         "",
-        "Catch columns: share of draws blocked on the metric after its per-case scores were "
-        f"lowered by that much ({r.draws} draws each). Bounds are one-sided 95% Clopper-Pearson; "
-        "the ordered pairs are not independent and get none.",
+        f"Catch rate on injected drops ({' / '.join(metrics)}):",
+        "",
+        "| Gate | " + " | ".join(f"−{s:.2f}" for s in r.sizes) + " |",
+        "|---" * (1 + len(r.sizes)) + "|",
+        *(
+            f"| {GATE_LABELS[g]} | "
+            + " | ".join(" / ".join(_pct(cell[(m, s)].caught[g]) for m in metrics) for s in r.sizes)
+            + " |"
+            for g in GATES
+        ),
+        "",
+        "Catch rate: share of draws blocked on the metric after its per-case scores were lowered "
+        f"by that much ({r.draws} draws each, on random ordered A/A pairs). Bounds are one-sided "
+        "95% Clopper-Pearson; the ordered pairs are not independent and get none.",
     ]
     return "\n".join(lines)
 
