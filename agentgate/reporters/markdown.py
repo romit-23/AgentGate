@@ -1,4 +1,5 @@
-"""The PR comment (PRD 7.5): a verdict line, the metric table, regressed cases, provenance.
+"""The PR comment (PRD 7.5): a verdict line, the metric table, the minimum detectable
+regressions, regressed cases, provenance.
 
 Plain text only (no Rich markup or ANSI codes): it is printed to stdout and posted as-is.
 """
@@ -8,6 +9,7 @@ from __future__ import annotations
 from agentgate.gate.compare import MetricComparison
 from agentgate.gate.policy import MetricDecision, SecurityCaseFailure, signed
 from agentgate.reporters.json_report import GateReport, SideInfo
+from agentgate.stats.power import DEFAULT_POWER
 
 HEADERS = {
     "pass": "✅ AgentGate: PASSED",
@@ -111,14 +113,42 @@ def security_lines(report: GateReport) -> list[str]:
     return lines
 
 
-def table_rows(report: GateReport) -> list[list[str]]:
-    """The metric table's rows (COLUMNS order): blocks first, then warnings, then the rest, and
-    the critical security row last. The dashboard renders the same rows as HTML."""
+def _ordered(report: GateReport) -> list[MetricDecision]:
+    """Blocks first, then warnings, then the rest; ties keep the config's order."""
     ordered = sorted(
         enumerate(report.verdict.metrics),
         key=lambda item: (VERDICT_ORDER[item[1].verdict], item[0]),
     )
-    return [*(_row(d) for _, d in ordered), _security_row(report)]
+    return [d for _, d in ordered]
+
+
+def table_rows(report: GateReport) -> list[list[str]]:
+    """The metric table's rows (COLUMNS order): blocks first, then warnings, then the rest, and
+    the critical security row last. The dashboard renders the same rows as HTML."""
+    return [*(_row(d) for d in _ordered(report)), _security_row(report)]
+
+
+def mde_lines(report: GateReport) -> list[str]:
+    """One line per 0-1 metric with a minimum detectable regression, in the table's order.
+
+    Empty when no metric has one (relative and skipped metrics, reports stored before v0.3)."""
+    rows = [
+        (c.metric, c.mde, c.warn_only)
+        for c in (d.comparison for d in _ordered(report))
+        if c.mde is not None
+    ]
+    if not rows:
+        return []
+    head = (
+        f"Smallest drop this run would catch {DEFAULT_POWER:.0%} of the time (normal "
+        f"approximation from each {report.stats.confidence:.0%} CI; optimistic below about "
+        "20 cases × 1 run):"
+    )
+    lines = [head]
+    for metric, mde, warn_only in rows:
+        effect = "warn (warn-only metric, never blocks)" if warn_only else "block"
+        lines.append(f"- {metric}: a drop of {mde:.2f} or more would {effect}")
+    return lines
 
 
 def _table(rows: list[list[str]]) -> list[str]:
@@ -144,6 +174,9 @@ def render_markdown(report: GateReport) -> str:
 
     lines += _table(table_rows(report))
     lines.append("")
+    power = mde_lines(report)
+    if power:
+        lines += [*power, ""]
 
     if v.flipped:
         ids = ", ".join(f.case_id for f in v.flipped)
