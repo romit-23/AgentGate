@@ -83,6 +83,12 @@ def main() -> int:
     p.add_argument("--report-md", type=Path)
     p.add_argument("--timeout-s", type=float, default=600.0, help="per model call")
     p.add_argument("--limit", type=int, help="score only the first N items (a subset)")
+    p.add_argument(
+        "--metric",
+        action="append",
+        choices=METRICS,
+        help="score only this metric (repeatable; default both)",
+    )
     p.add_argument("--calls-log", type=Path, help="append one JSON line per model call (tokens, s)")
     args = p.parse_args()
 
@@ -129,7 +135,10 @@ def main() -> int:
         print(f"{item_id} {metric}: {shown} ({result.seconds:.0f} s)", flush=True)
 
     start = time.monotonic()
-    asyncio.run(score_items(sample, judge, item_ids=item_ids, done=done, on_result=save))
+    metrics: list[Metric] = args.metric or list(METRICS)
+    asyncio.run(
+        score_items(sample, judge, metrics=metrics, item_ids=item_ids, done=done, on_result=save)
+    )
     scores = snapshot()
     write_offline(args.out, scores)
     print(f"wall time {time.monotonic() - start:.0f} s, {llm.calls} model calls this session")
