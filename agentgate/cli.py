@@ -18,6 +18,9 @@
   check run (ADR 0007). Exit 1 on block (or warn with --fail-on-warn) or if posting failed.
 - `agentgate judge-sample | judge-label | judge-validate`: check the judge against human labels.
 - `agentgate load`: canary isolation and load test against a running agent API.
+- `agentgate dataset validate FILE`: check a JSONL dataset (line-numbered errors).
+- `agentgate doctor`: check the repository's gate setup (CODEOWNERS, workflows, judge pin).
+- `agentgate power`: the gate's power and minimum detectable regression for a dataset size.
 - `agentgate _score` (hidden): the worker that scores one version for the gate.
 """
 
@@ -48,11 +51,15 @@ from rich.console import Console  # noqa: E402
 from rich.progress import BarColumn, MofNCompleteColumn, Progress, TextColumn  # noqa: E402
 from rich.table import Table  # noqa: E402
 
+from agentgate import datasets as dataset_commands  # noqa: E402
 from agentgate.adapters.base import AgentAdapter, AgentVersion, Case  # noqa: E402
+from agentgate.adapters.http import AgentStartupError, HttpAdapter, build_http_adapter  # noqa: E402
+from agentgate.budget import estimate_allows, fallback_usd_per_case_run  # noqa: E402
 from agentgate.cache import Estimate, estimate_cost, lookup_baseline  # noqa: E402
 from agentgate.ci import publish  # noqa: E402
 from agentgate.ci.github import GitHubClient, GitHubError  # noqa: E402
 from agentgate.config import ConfigError, GateConfig, assert_judge_differs, load_config  # noqa: E402
+from agentgate.doctor import register as doctor_register  # noqa: E402
 from agentgate.gate.aa import AAReport, AATrial, RunPair, pair_verdicts, run_trials  # noqa: E402
 from agentgate.gate.aa import render_markdown as render_aa  # noqa: E402
 from agentgate.gate.data import RunData, SuiteResult, WorkerResult  # noqa: E402
@@ -83,13 +90,14 @@ from agentgate.reporters.json_report import GateReport, render_json  # noqa: E40
 from agentgate.reporters.markdown import render_markdown  # noqa: E402
 from agentgate.runner import EvalRunner, RunSummary  # noqa: E402
 from agentgate.scorers.aggregate import MetricValue  # noqa: E402
-from agentgate.scorers.case_scorer import CaseScorer, GoldenScorer  # noqa: E402
+from agentgate.scorers.case_scorer import CaseScorer  # noqa: E402
+from agentgate.scorers.factory import build_scorer  # noqa: E402
 from agentgate.scorers.judge import Judge, JudgeLLM, build_judge  # noqa: E402
 from agentgate.scorers.rubrics import judge_fingerprint  # noqa: E402
-from agentgate.security.pii import PiiDetector, PiiJudge  # noqa: E402
+from agentgate.security.pii import PiiJudge  # noqa: E402
 from agentgate.security.rubrics import SECURITY_VERSION, security_fingerprint  # noqa: E402
-from agentgate.security.scorer import SecurityScorer  # noqa: E402
 from agentgate.settings import GateSettings, provider_api_key  # noqa: E402
+from agentgate.stats import power_command  # noqa: E402
 from agentgate.store import (  # noqa: E402
     CacheKey,
     EvalStore,
@@ -107,6 +115,9 @@ app = typer.Typer(
 )
 validation_commands.register(app)
 load_commands.register(app)
+dataset_commands.register(app)
+doctor_register(app)
+power_command.register(app)
 
 
 @app.callback()
@@ -117,8 +128,20 @@ def main() -> None:
 # --- seams (tests replace these) --------------------------------------------------------------
 
 
-def adapter_factory(cls: type[Any], *, pool_max_size: int) -> AgentAdapter:
-    adapter = cls(pool_max_size=pool_max_size)
+def adapter_factory(
+    cls: type[Any], *, pool_max_size: int, plan: RunPlan | None = None
+) -> AgentAdapter:
+    adapter: Any
+    if cls is HttpAdapter:
+        # The HTTP adapter needs its config section and the version's tree (to start the agent
+        # command there and hash its code_paths).
+        if plan is None:
+            raise ConfigError("the HTTP adapter needs the run plan")
+        adapter = build_http_adapter(
+            plan.config.agent.http, root=plan.agent_root, pool_max_size=pool_max_size
+        )
+    else:
+        adapter = cls(pool_max_size=pool_max_size)
     if not isinstance(adapter, AgentAdapter):
         raise ConfigError(f"{cls.__name__} does not implement the AgentAdapter protocol")
     return adapter
@@ -348,30 +371,17 @@ def _security_plan(plan: RunPlan) -> RunPlan:
 
 
 def scorer_factory(plan: RunPlan) -> CaseScorer:
-    """The scorer of the plan's suite (a seam: tests replace the judges behind it)."""
+    """The scorer of the plan's suite (a seam: tests replace the judges behind it). With
+    `judge: none` no judge is built (agentgate/scorers/factory.py)."""
     cfg = plan.config
-    api_key = provider_api_key(plan.settings, cfg.judge.model)
-    if plan.suite == "golden":
-        judge = judge_factory(
-            model=cfg.judge.model,
-            judge_version=cfg.judge.version,
-            api_key=api_key,
-            concurrency=cfg.runner.judge_concurrency,
-            timeout_s=cfg.judge.timeout_s,
-        )
-        return GoldenScorer(judge, cfg.scoring)
-    sec = cfg.security
-    if sec is None or plan.system_prompt is None:
-        raise ConfigError("the security plan has no security section or system prompt")
-    pii_judge = None
-    if sec.pii_judge:
-        pii_judge = pii_judge_factory(
-            model=cfg.judge.model,
-            api_key=api_key,
-            concurrency=cfg.runner.judge_concurrency,
-            timeout_s=cfg.judge.timeout_s,
-        )
-    return SecurityScorer(sec, plan.system_prompt, PiiDetector(sec.pii_patterns), pii_judge)
+    return build_scorer(
+        cfg,
+        suite=plan.suite,
+        system_prompt=plan.system_prompt,
+        api_key=provider_api_key(plan.settings, cfg.judge.model) if cfg.judge.enabled else None,
+        judge_factory=judge_factory,
+        pii_judge_factory=pii_judge_factory,
+    )
 
 
 def _header(plan: RunPlan, version: AgentVersion) -> RunHeader:
@@ -440,7 +450,9 @@ async def _score_version(
 
 async def _execute(console: Console, plans: list[RunPlan], ref: str) -> int:
     first = plans[0]
-    adapter = adapter_factory(first.adapter_cls, pool_max_size=first.config.runner.concurrency + 1)
+    adapter = adapter_factory(
+        first.adapter_cls, pool_max_size=first.config.runner.concurrency + 1, plan=first
+    )
     code = 0
     async with adapter:
         for plan in plans:
@@ -590,6 +602,10 @@ def run(
     except ConfigError as exc:
         typer.echo(f"config error: {exc}", err=True)
         raise typer.Exit(2) from None
+    except AgentStartupError as exc:
+        # Infra, not configuration: the agent didn't come up, so nothing was scored.
+        typer.echo(f"agent did not start, nothing scored: {exc}", err=True)
+        raise typer.Exit(1) from None
     raise typer.Exit(code)
 
 
@@ -597,11 +613,15 @@ async def _run_usd(store: GateStore, cfg: GateConfig, repeats: int) -> float:
     """What scoring one version on both suites costs, from the newest complete runs."""
     total = 0.0
     suites: list[tuple[Path, str, float | None]] = [
-        (cfg.dataset, judge_fingerprint(cfg.judge.model, cfg.judge.version), None)
+        (
+            cfg.dataset,
+            judge_fingerprint(cfg.judge.model, cfg.judge.version),
+            fallback_usd_per_case_run(cfg, "golden"),
+        )
     ]
     if cfg.security_suite is not None and cfg.security is not None:
         fp = security_fingerprint(cfg.judge.model, cfg.security)
-        suites.append((cfg.security_suite, fp, cfg.security.fallback_usd_per_case_run))
+        suites.append((cfg.security_suite, fp, fallback_usd_per_case_run(cfg, "security")))
     for path, fingerprint, fallback in suites:
         dataset_id, cases = read_dataset(path)
         key = CacheKey(
@@ -1164,7 +1184,9 @@ async def _score_one(
     `plan_only` is set."""
     cfg = golden.config
     plans = [p for p in (golden, security) if p is not None]
-    adapter = adapter_factory(golden.adapter_cls, pool_max_size=cfg.runner.concurrency + 1)
+    adapter = adapter_factory(
+        golden.adapter_cls, pool_max_size=cfg.runner.concurrency + 1, plan=golden
+    )
     async with adapter:
         try:
             version = adapter.load_version("HEAD")
@@ -1181,20 +1203,17 @@ async def _score_one(
                     if hit is not None:
                         cached[plan.suite] = hit
                         continue
-                fallback = None
-                if plan.suite == "security" and cfg.security is not None:
-                    fallback = cfg.security.fallback_usd_per_case_run
                 estimates[plan.suite] = await estimate_cost(
                     store,
                     cfg,
                     key=key,
                     case_runs=len(plan.cases) * plan.repeats,
-                    fallback=fallback,
+                    fallback=fallback_usd_per_case_run(cfg, plan.suite),
                 )
         budget = cfg.budget.max_usd_per_gate_run
         total = sum(e.total for e in estimates.values()) if estimates else None
         source = ", ".join(f"{s} {e.source}" for s, e in estimates.items()) or None
-        if total is not None and total > budget:
+        if total is not None and not estimate_allows(total, budget):
             return WorkerResult(
                 outcome="over_estimate",
                 version=version,

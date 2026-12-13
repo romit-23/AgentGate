@@ -468,7 +468,10 @@ class HttpAdapter:
             except ValidationError as exc:
                 raise AgentStartupError(f"invalid version response: {_describe(exc)}") from None
             raw = data
-        payload = {"agent": raw, "label": cfg.version, "code_hash": code_hash}
+        payload: dict[str, Any] = {"agent": raw, "label": cfg.version, "code_hash": code_hash}
+        if cfg.model is not None:
+            # Only when set, so ids of configs without a model don't change.
+            payload["model"] = cfg.model
         config = dict(info.config or {})
         retrieval = (
             config.pop("retrieval", None) if isinstance(config.get("retrieval"), dict) else None

@@ -14,6 +14,7 @@ from typing import Any, Literal
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
+from agentgate.adapters.http_config import HttpAgentConfig
 from agentgate.scorers.rubrics import JUDGE_NONE, JUDGE_PROMPTS
 from agentgate.settings import GateSettings
 
@@ -56,8 +57,22 @@ class _Strict(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+HTTP_ADAPTER = "agentgate.adapters.http:HttpAdapter"
+
+
 class AgentSection(_Strict):
     adapter: str = Field(pattern=r"^[\w.]+:\w+$")
+    # Required for agentgate.adapters.http:HttpAdapter (docs/http-adapter.md).
+    http: HttpAgentConfig | None = None
+
+    @model_validator(mode="after")
+    def _http_section(self) -> AgentSection:
+        is_http = self.adapter == HTTP_ADAPTER
+        if is_http and self.http is None:
+            raise ValueError(f"agent.http is required when agent.adapter is {HTTP_ADAPTER}")
+        if not is_http and self.http is not None:
+            raise ValueError(f"agent.http is only used with agent.adapter: {HTTP_ADAPTER}")
+        return self
 
 
 # Gates that only the LLM judge can measure: not allowed with `judge: none`.

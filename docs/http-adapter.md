@@ -149,7 +149,8 @@ AgentGate computes the `version_id` itself and never trusts an id sent by the ag
 version_id = sha256(canonical JSON of {
   "agent": <the whole /version response, or null>,
   "label": <config `version`, or null>,
-  "code_hash": <hash of code_paths>
+  "code_hash": <hash of code_paths>,
+  "model": <config `model`; the key is present only when it is set>
 })[:16]
 ```
 
@@ -157,7 +158,7 @@ Canonical JSON means sorted keys, no whitespace, UTF-8. `code_hash` is a sha256 
 `{relative path: sha256 of content}` of every file under `code_paths`. It skips `.git`,
 `__pycache__` and `*.pyc`, skips symlinks that point outside the tree, and does not follow
 symlinked directories. A code path that doesn't exist, or resolves outside the tree, is a config
-error. A change to any of the three inputs gives a new version id, so a cached baseline is never
+error. A change to any of these inputs gives a new version id, so a cached baseline is never
 reused for a different agent.
 
 The other `AgentVersion` fields are filled like this:
