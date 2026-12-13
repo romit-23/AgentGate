@@ -242,3 +242,5 @@ def test_the_ollama_example_config_loads() -> None:
     # Both judge metrics measured below kappa 0.6 (docs/local-judge.md): neither may block.
     assert cfg.gates["answer_correctness"].warn_only
     assert cfg.gates["groundedness"].warn_only
+    # An unvalidated judge must not decide a critical (blocking) security failure.
+    assert cfg.security is not None and not cfg.security.pii_judge
