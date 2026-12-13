@@ -113,6 +113,10 @@ def canonical_hash(value: Any) -> str:
     return hashlib.sha256(blob.encode("utf-8")).hexdigest()
 
 
+# code_paths are hashed on every run: cap them so `["."]` over a big tree fails clearly.
+MAX_CODE_BYTES = 64 << 20
+
+
 def clean(text: str, limit: int = MESSAGE_CHARS) -> str:
     """Printable, single-line and bounded: safe to put in an error message or a log."""
     flat = "".join(ch if ch.isprintable() else " " for ch in text)
@@ -128,6 +132,7 @@ def hash_code_paths(root: Path, code_paths: list[str]) -> str:
     """
     base = root.resolve()
     files: dict[str, str] = {}
+    total = [0]  # bytes hashed so far (a list: mutated inside `add`)
 
     def add(path: Path) -> None:
         if path.suffix == ".pyc":
@@ -136,7 +141,17 @@ def hash_code_paths(root: Path, code_paths: list[str]) -> str:
         if not target.is_relative_to(base) or not target.is_file():
             return
         key = path.relative_to(base).as_posix()
-        files[key] = hashlib.sha256(target.read_bytes()).hexdigest()
+        digest = hashlib.sha256()
+        with target.open("rb") as f:
+            while chunk := f.read(1 << 20):
+                total[0] += len(chunk)
+                if total[0] > MAX_CODE_BYTES:
+                    raise ConfigError(
+                        f"agent.http.code_paths cover more than {MAX_CODE_BYTES >> 20} MiB: "
+                        "list the agent's own source, not the whole repository"
+                    )
+                digest.update(chunk)
+        files[key] = digest.hexdigest()
 
     for rel in code_paths:
         start = base / os.path.normpath(rel)

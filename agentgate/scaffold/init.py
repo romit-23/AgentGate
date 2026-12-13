@@ -90,6 +90,12 @@ def _relative(path: str, what: str) -> str:
     pure = PurePosixPath(path.strip())
     if not path.strip() or pure.is_absolute() or ".." in pure.parts or "\\" in path:
         raise InitUsageError(f"{what} {path!r} must be a relative path inside the directory")
+    # The path lands in the generated workflow (`paths:`, space-separated) and its config: no
+    # spaces, control characters or expression/shell syntax.
+    if any(not ch.isprintable() or ch.isspace() for ch in path.strip()) or any(
+        bad in path for bad in ("${{", "$(", "`")
+    ):
+        raise InitUsageError(f"{what} {path!r} contains spaces, control or expression characters")
     return str(pure)
 
 
@@ -226,6 +232,10 @@ def write(root: Path, p: Plan) -> list[Path]:
     taken = existing(root)
     if taken:
         raise FilesExistError(taken)
+    for rel in FILES:
+        for parent in Path(rel).parents:
+            if str(parent) != "." and (root / parent).is_symlink():
+                raise InitUsageError(f"{parent}/ is a symlink: init won't write through it")
     written: list[Path] = []
     for rel, text in p.files.items():
         path = root / rel

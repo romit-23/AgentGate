@@ -824,6 +824,11 @@ async def read_only_pool(url: str) -> AsyncIterator[AsyncConnectionPool]:
         await pool.close()
 
 
+def _like_prefix(text: str) -> str:
+    """`text` as a literal LIKE prefix (Postgres' default escape character is a backslash)."""
+    return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
 _TOP_VERSION = """
 SELECT version_id FROM eval_runs
 WHERE dataset_id = %s AND judge_fingerprint = %s AND status = 'completed'
@@ -853,7 +858,7 @@ async def load_db_runs(
     async with read_only_pool(url) as pool:
         async with pool.connection(timeout=POOL_TIMEOUT_S) as conn:
             cur = await conn.execute(
-                _TOP_VERSION, (dataset_id, judge_fingerprint, f"{version or ''}%")
+                _TOP_VERSION, (dataset_id, judge_fingerprint, f"{_like_prefix(version or '')}%")
             )
             top = await cur.fetchone()
             if top is None:

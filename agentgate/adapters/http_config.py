@@ -18,6 +18,21 @@ _HEADER_NAME = re.compile(r"^[!#$%&'*+.^_`|~0-9A-Za-z-]+$")  # RFC 9110 token
 _ENV_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 
 
+# The runner's and the gate's own secrets: never forwarded to the agent as a header.
+_GATE_SECRETS = frozenset(
+    {
+        "DATABASE_URL",
+        "AGENTGATE_DATABASE_URL",
+        "WEB_DATABASE_URL",
+        "AGENTGATE_API_KEY",
+        "AGENTGATE_ADMIN_KEY",
+        "OPENAI_API_KEY",
+        "GEMINI_API_KEY",
+        "ANTHROPIC_API_KEY",
+    }
+)
+
+
 def _host(url: str) -> str:
     """Hostname of an http(s) URL ({port} allowed); ValueError if it isn't one."""
     parts = urlsplit(url.replace(PORT_PLACEHOLDER, "1"))
@@ -92,6 +107,11 @@ class HttpAgentConfig(BaseModel):
                 raise ValueError(f"invalid header name {header!r}")
             if not _ENV_NAME.match(env):
                 raise ValueError(f"{header}: {env!r} is not an environment variable name")
+            if env in _GATE_SECRETS or env.startswith(("ACTIONS_", "GITHUB_")):
+                raise ValueError(
+                    f"{header}: {env} is a CI or gate secret and is never sent to the agent; "
+                    "use a variable of its own (e.g. AGENT_AUTH_HEADER)"
+                )
         return value
 
     @model_validator(mode="after")
@@ -106,4 +126,8 @@ class HttpAgentConfig(BaseModel):
             for u in urls:
                 if not _is_loopback(_host(u)):
                     raise ValueError(f"with a command, {u} must point at a loopback host")
+                if PORT_PLACEHOLDER not in u:
+                    # AgentGate picks the port and passes it as PORT: a fixed port in the URL
+                    # would never reach the agent it started.
+                    raise ValueError(f"with a command, {u} must use {PORT_PLACEHOLDER} as its port")
         return self

@@ -250,7 +250,13 @@ def _relative(
     note = _too_few(n, cfg)
     if b_val is None or c_val is None or b_val == 0:
         side = "baseline" if b_val is None or b_val == 0 else "candidate"
-        reason = "no successes" if name == "cost_per_success" else "no data"
+        if b_val == 0:
+            # A relative change from 0 is undefined (e.g. an agent that reports no cost).
+            reason = "zero"
+        elif name == "cost_per_success":
+            reason = "no successes"
+        else:
+            reason = "no data"
         return MetricComparison(
             metric=name,
             kind="relative",

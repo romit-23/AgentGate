@@ -154,7 +154,7 @@ version_id = sha256(canonical JSON of {
 })[:16]
 ```
 
-Canonical JSON means sorted keys, no whitespace, UTF-8. `code_hash` is a sha256 over
+Canonical JSON means sorted keys, no whitespace, UTF-8. The whole `/version` response is hashed, so keep volatile fields (start time, uptime, pid) out of it: they would give a new version id on every start, and the baseline cache would never hit. `code_hash` is a sha256 over
 `{relative path: sha256 of content}` of every file under `code_paths`. It skips `.git`,
 `__pycache__` and `*.pyc`, skips symlinks that point outside the tree, and does not follow
 symlinked directories. A code path that doesn't exist, or resolves outside the tree, is a config

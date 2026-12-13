@@ -122,6 +122,13 @@ def test_undefined_cost_per_success_has_a_note(cfg: GateConfig) -> None:
     assert m.note is not None and "undefined" in m.note
 
 
+def test_zero_baseline_cost_is_named_as_such(cfg: GateConfig) -> None:
+    # An agent that reports no cost (e.g. a rule-based HTTP agent): the change is undefined.
+    base = make_run_data("a", cost_scale=0.0)
+    m = _metric(compare_runs(base, make_run_data("b", cost_scale=0.0), cfg), "cost_per_success")
+    assert m.note == "undefined: zero in the baseline"
+
+
 def test_rates(cfg: GateConfig) -> None:
     base = make_run_data("a", judge_error_rate=0.02)
     cand = make_run_data("b", infra_rows=15, failure_rows=6)

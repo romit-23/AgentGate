@@ -38,14 +38,17 @@ from agentgate.stats.power import (
     se_from_pools,
     simulate_power,
 )
-from agentgate.store import open_store
+from agentgate.store import PostgresEvalStore
+from agentgate.validation.headtohead import read_only_pool
 
 DEFAULT_DRAWS = 2000
 
 
 async def load_db_runs(database_url: str, run_ids: list[str]) -> list[RunData]:
-    """The stored runs, read-only: `open_store` doesn't migrate and `load_run` only SELECTs."""
-    async with open_store(database_url) as store:
+    """The stored runs, read-only: no migrations, and every transaction is READ ONLY, so a stray
+    write fails instead of changing stored results."""
+    async with read_only_pool(database_url) as pool:
+        store = PostgresEvalStore(pool)
         return [await store.load_run(run_id) for run_id in run_ids]
 
 

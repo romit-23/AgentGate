@@ -12,13 +12,19 @@ from agentgate.doctor.checks import DEFAULT_CONFIG, run_doctor
 from agentgate.doctor.model import Report
 
 
+def safe(text: str) -> str:
+    """Repo files are untrusted: control characters (terminal escapes, fake newlines) become
+    `?` before anything reaches the terminal."""
+    return "".join(ch if ch.isprintable() else "?" for ch in text)
+
+
 def render_text(report: Report) -> str:
-    lines = [f"AgentGate doctor: {report.repo} (config {report.config})", ""]
+    lines = [f"AgentGate doctor: {safe(str(report.repo))} (config {safe(report.config)})", ""]
     width = max(len(c.id) for c in report.checks)
     for c in report.checks:
-        lines.append(f"{c.status:<4}  {c.id:<{width}}  {c.summary}")
+        lines.append(f"{c.status:<4}  {c.id:<{width}}  {safe(c.summary)}")
         if c.status == "GAP" and c.fix:
-            lines.append(f"{'':<4}  {'':<{width}}  fix: {c.fix}")
+            lines.append(f"{'':<4}  {'':<{width}}  fix: {safe(c.fix)}")
     lines.append("")
     lines.append(f"{report.gaps} gap(s)" if report.gaps else "no gaps")
     return "\n".join(lines)
