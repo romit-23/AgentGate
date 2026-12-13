@@ -115,3 +115,6 @@ Resolved in M4: git refs are scored through worktrees (`--baseline/--candidate`)
 - **Judge-validation commands with `judge: none`:** `judge-sample`/`judge-validate` should refuse with a clear message.
 - **CSV datasets** for `agentgate dataset validate` (JSONL only now).
 - **After G4 (3 testers):** TypeScript client, GitLab CI, Slack notifications, a docs site, a labeling UI, more reference agents, a community benchmark. Free-tier Gemini/Groq judges stay undocumented options (M3: 45–66 s per call, 503 bursts).
+- **"Regressed cases" in judge-free reports:** the list is driven by answer_correctness, so with `judge: none` it says "none" even when tool selection regressed. List flips from the gated deterministic metrics instead.
+- **`init` and CODEOWNERS:** `agentgate doctor` reports a gap without one; `init` could offer it given an owner name.
+- **The generated workflow's install line** (`uv venv && uv pip install "agentgate-ci>=0.3.0"`) is untested on GitHub Actions outside a uv project.
