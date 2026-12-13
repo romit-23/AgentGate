@@ -101,3 +101,17 @@ Resolved in M4: git refs are scored through worktrees (`--baseline/--candidate`)
 - **Vercel Hobby is non-commercial only.** If AgentGate is ever charged for, the app needs Vercel Pro or another host (the Fly image still works).
 - **Free-tier limits were checked from third-party summaries** that disagree in places. Re-check Vercel, Neon and Cloudflare Pages limits on their official pages when the projects are created, and note the numbers in docs/deploy.md.
 - **Per-repository upload tokens** as an alternative to OIDC, for CI systems other than GitHub Actions.
+
+## From v0.3.0 (adoption and edge, plan `docs/plans/2026-12-13-adoption-and-edge.md`)
+
+- **Re-examine the CI rule (§11 of RESULTS.md).** On 11 stored A/A runs the threshold alone had the same false blocks as the current policy (0) and caught more drops above the threshold (95–98% vs 66–72% at −0.08). Before changing the policy: measure noisier settings (fewer cases, K=1) and drops spread evenly over cases, where the CI should matter. Needs an ADR; the policy is unchanged in v0.3.0.
+- **Holm across blocking metrics:** measured in §11, cost catches for no measured gain. Not adopted. Revisit only if more metrics block.
+- **`--model flip` for `agentgate power`:** the simulation shifts every case equally; real regressions often hit a few cases hard (lower power).
+- **Run without Postgres:** `agentgate run` always needs a database. A SQLite or in-memory store would remove the `docker compose up db` step from the 30-minute guide.
+- **HTTP adapter: recall from top-level `retrieved_doc_ids`.** The scorer reads only `tool_calls[].doc_ids` of `scoring.retrieval_tools`; an agent that reports only top-level ids gets no recall score.
+- **HTTP adapter: gating a remote agent.** Without `agent.http.command`, baseline and candidate need two deployments (two URLs). Design a flow for that.
+- **A $0 budget can't stop a paid agent's first case-runs:** the runner learns the agent's cost only when a case-run returns (up to `runner.concurrency` of them). A "free agent" flag on the adapter would make it exact.
+- **`app/` dashboard and `stats/run_intervals.py` with `judge: none`:** they still pass a float `success_threshold`, so judge-free runs show `cost_per_success` as "no successes".
+- **Judge-validation commands with `judge: none`:** `judge-sample`/`judge-validate` should refuse with a clear message.
+- **CSV datasets** for `agentgate dataset validate` (JSONL only now).
+- **After G4 (3 testers):** TypeScript client, GitLab CI, Slack notifications, a docs site, a labeling UI, more reference agents, a community benchmark. Free-tier Gemini/Groq judges stay undocumented options (M3: 45–66 s per call, 503 bursts).
