@@ -20,6 +20,7 @@
 - `agentgate load`: canary isolation and load test against a running agent API.
 - `agentgate dataset validate FILE`: check a JSONL dataset (line-numbered errors).
 - `agentgate doctor`: check the repository's gate setup (CODEOWNERS, workflows, judge pin).
+- `agentgate edge-test`: replay stored A/A runs through four gates (false blocks, catch rates).
 - `agentgate power`: the gate's power and minimum detectable regression for a dataset size.
 - `agentgate _score` (hidden): the worker that scores one version for the gate.
 """
@@ -109,6 +110,7 @@ from agentgate.store import (  # noqa: E402
 from agentgate.upload import TIMEOUT_S as UPLOAD_TIMEOUT_S  # noqa: E402
 from agentgate.upload import Uploaded, upload_decision  # noqa: E402
 from agentgate.validation import commands as validation_commands  # noqa: E402
+from agentgate.validation import headtohead  # noqa: E402
 
 app = typer.Typer(
     add_completion=False, no_args_is_help=True, help="AgentGate: release gate for LLM agents."
@@ -118,6 +120,7 @@ load_commands.register(app)
 dataset_commands.register(app)
 doctor_register(app)
 power_command.register(app)
+headtohead.register(app)
 
 
 @app.callback()

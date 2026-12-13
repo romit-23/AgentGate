@@ -45,7 +45,7 @@ def _plan(tmp_path: Path) -> cli.RunPlan:
     )
 
 
-@pytest.mark.parametrize("command", ["dataset", "doctor", "power"])
+@pytest.mark.parametrize("command", ["dataset", "doctor", "power", "edge-test"])
 def test_new_commands_are_registered(command: str) -> None:
     result = CliRunner().invoke(cli.app, [command, "--help"])
     assert result.exit_code == 0, result.output
