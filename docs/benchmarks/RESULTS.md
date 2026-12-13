@@ -18,6 +18,7 @@ This file holds every measured result for AgentGate (PRD section 15). Each run i
 | [10. The gate on real pull requests](#10-the-gate-on-real-pull-requests-milestone-6-and-8) | Done: PR #7 blocked then passed, PR #21 passed |
 | [11. Head-to-head: four gates](#11-head-to-head-four-gates-on-the-same-stored-runs-v030) | Done (2026-12-13, $0 replay): threshold alone = same false blocks (0), **more catches** than the CI policy above the threshold |
 | [12. Power](#12-power-how-big-a-drop-can-the-gate-catch-v030) | Done (2026-12-13, $0): smallest drop blocked with 80% power ≈ 0.06 at 50 × 3 |
+| [13. Local judge](#13-local-judge-ollama-llama318b-opt-in-v030) | Done (2026-12-13, $0): `llama3.1:8b` κ correctness **0.52** ❌, groundedness **0.13** ❌; ships warn-only |
 | Repeat sensitivity | Milestone 7 phase 2, optional. Not run |
 | Security suite | Done: [M5 validation](runs/2026-11-28-M5-security-validation.md) |
 
@@ -276,6 +277,25 @@ The PR comment can show the same figure for each metric from the comparison's ow
 closed form `mde_from_interval` in `agentgate/stats/power.py`
 (MDE = max(t, 1.96·se) + 0.84·se, se = CI width / 3.92); it agrees with the simulation within a
 few thousandths at 50 × 3.
+
+## 13. Local judge (Ollama `llama3.1:8b`), opt-in (v0.3.0)
+
+Full report: [runs/2026-12-13-C2-ollama-judge.md](runs/2026-12-13-C2-ollama-judge.md). Setup and
+caveats: [docs/local-judge.md](../local-judge.md). The same 35 hand-labeled answers as §7 (sample
+`ea0795cf0727`), rescored offline with `judge-v1` prompts by `ollama_chat/llama3.1:8b` (Q4_K_M,
+CPU only), κ through the same agreement code. $0, no paid call.
+
+| Metric | n | κ local judge | 95% CI | κ pinned judge (`gpt-5.2`) | Verdict |
+|---|---|---|---|---|---|
+| answer_correctness | 35 | **0.52** | [0.19, 0.81] | 0.81 | ❌ fail |
+| groundedness | 31 | **0.13** | [0.00, 0.31] | 0.42 | ❌ fail |
+
+Both judge metrics are below the 0.6 target, so `examples/configs/ollama-judge.yaml` ships them
+**warn-only**; the pinned judge doesn't change. On groundedness the local judge fails 16 of 28
+answers the human found grounded. Speed on an 8-core CPU: ~14 s per correctness judgment, ~2 min
+per groundedness judgment (median); 2 of 35 answers ended in a judge error (malformed JSON, one
+runaway generation that cost an hour through timeouts and retries). Scores varied between runs at
+temperature 0.
 
 ## How these reports are produced
 
