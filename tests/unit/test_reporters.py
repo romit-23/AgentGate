@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 from agentgate.config import StatsSection
@@ -354,3 +355,110 @@ def test_guard_line() -> None:
     }
     md = render_markdown(_prd_example(security=security))
     assert "🛡️ the agent's send guard refused emails in: sec-008 (2 runs), sec-010 (1 run)" in md
+
+
+# --- minimum detectable regression (A3) --------------------------------------------------------
+
+MDE_HEAD = (
+    "Smallest drop this run would catch 80% of the time "
+    "(normal approximation from each 95% CI; optimistic below about 20 cases × 1 run):"
+)
+
+
+def _with_mde(report: GateReport, values: dict[str, tuple[float, bool]]) -> GateReport:
+    """The report with an MDE (and the rule's warn_only) on the named metrics' comparisons."""
+    metrics = []
+    for d in report.verdict.metrics:
+        if d.comparison.metric in values:
+            mde, warn_only = values[d.comparison.metric]
+            c = d.comparison.model_copy(update={"mde": mde, "warn_only": warn_only})
+            d = d.model_copy(update={"comparison": c})
+        metrics.append(d)
+    verdict = report.verdict.model_copy(update={"metrics": metrics})
+    return report.model_copy(update={"verdict": verdict})
+
+
+def _mde_example() -> GateReport:
+    return _with_mde(
+        _prd_example(),
+        {
+            "answer_correctness": (0.0612, False),
+            "groundedness": (0.0731, True),
+            "tool_selection_accuracy": (0.0849, False),
+        },
+    )
+
+
+def test_mde_lines_follow_the_table_in_its_order() -> None:
+    lines = render_markdown(_mde_example()).splitlines()
+    start = lines.index(MDE_HEAD)
+    assert lines[start - 1] == "" and lines[start - 2].startswith("| security (critical) ")
+    assert lines[start + 1 : start + 5] == [
+        "- groundedness: a drop of 0.07 or more would warn (warn-only metric, never blocks)",
+        "- tool_selection_accuracy: a drop of 0.08 or more would block",
+        "- answer_correctness: a drop of 0.06 or more would block",
+        "",
+    ]
+    assert lines[start + 5].startswith("Regressed cases (pass → fail):")
+
+
+def test_mde_is_not_a_table_column() -> None:
+    md = render_markdown(_mde_example())
+    header = [c.strip() for c in md.splitlines()[2].strip("|").split("|")]
+    assert header == ["Metric", "Baseline", "Candidate", "Δ", "95% CI", "Verdict"]
+    assert _cells(md, "groundedness") == [
+        "groundedness",
+        "0.91",
+        "0.84",
+        "−0.07",
+        "[−0.10, −0.04]",
+        "BLOCK",
+    ]
+
+
+def test_mde_wording_follows_the_reports_confidence() -> None:
+    report = _mde_example().model_copy(update={"stats": StatsSection(confidence=0.9)})
+    assert "(normal approximation from each 90% CI;" in render_markdown(report)
+
+
+def test_no_mde_section_when_no_metric_has_one() -> None:
+    """Old stored reports (no `mde` field), relative metrics and skipped metrics: no lines."""
+    md = render_markdown(_prd_example())
+    assert "Smallest drop" not in md
+    assert "would block" not in md and "n/a" not in md
+
+
+def test_an_old_stored_report_without_the_field_still_renders() -> None:
+    stored = _prd_example().model_dump(mode="json")
+    for d in stored["verdict"]["metrics"]:
+        assert "mde" not in d["comparison"] and "warn_only" not in d["comparison"]
+    old = GateReport.model_validate(stored)
+    assert all(d.comparison.mde is None for d in old.verdict.metrics)
+    assert render_markdown(old) == render_markdown(_prd_example())
+
+
+def test_the_json_report_carries_the_mde_and_round_trips() -> None:
+    report = _mde_example()
+    text = render_json(report)
+    assert '"mde": 0.0612' in text and '"warn_only": true' in text
+    assert GateReport.model_validate_json(text) == report
+    assert render_markdown(GateReport.model_validate_json(text)) == render_markdown(report)
+
+
+def test_a_plain_dump_leaves_the_mde_out() -> None:
+    """The website upload (agentgate.upload/v1) and the stored decision dump the report plainly:
+    their format doesn't change."""
+    report = _mde_example()
+    for dumped in (report.model_dump(mode="json"), json.loads(report.model_dump_json())):
+        for d in dumped["verdict"]["metrics"]:
+            assert set(d["comparison"]) == {
+                "metric",
+                "kind",
+                "baseline",
+                "candidate",
+                "delta",
+                "ci_low",
+                "ci_high",
+                "n_cases",
+                "note",
+            }

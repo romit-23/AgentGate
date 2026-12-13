@@ -10,6 +10,7 @@ from agentgate.config import GateConfig, load_config
 from agentgate.gate.compare import Comparison, MetricComparison, compare_runs
 from agentgate.gate.data import RunData
 from agentgate.settings import GateSettings
+from agentgate.stats.power import mde_from_interval
 from tests.unit.fakes import case_row, make_run_data, stored_run
 
 REPO = Path(__file__).resolve().parents[2]
@@ -168,3 +169,37 @@ def test_an_unknown_finish_time_gives_no_hours(cfg: GateConfig, other: str | Non
     base = make_run_data("a", finished_at="2026-12-01T00:50:00+00:00")
     cand = make_run_data("b", finished_at=other)
     assert compare_runs(base, cand, cfg).hours_apart is None
+
+
+# --- minimum detectable regression (A3) --------------------------------------------------------
+
+
+def test_zero_one_metrics_carry_their_mde(cfg: GateConfig) -> None:
+    base = make_run_data("a")
+    cand = make_run_data("b", shift={"tool_selection_accuracy": -0.1})
+    cmp = compare_runs(base, cand, cfg)
+    for name in (
+        "answer_correctness",
+        "groundedness",
+        "tool_selection_accuracy",
+        "retrieval_recall_at_5",
+    ):
+        m = _metric(cmp, name)
+        rule = cfg.gates[name]
+        assert m.ci_low is not None and m.ci_high is not None and rule.max_regression is not None
+        expected = mde_from_interval(
+            m.ci_low, m.ci_high, threshold=rule.max_regression, confidence=cfg.stats.confidence
+        )
+        assert m.mde == pytest.approx(expected), name
+        assert m.mde is not None and m.mde >= rule.max_regression
+        assert m.warn_only is rule.warn_only
+    assert _metric(cmp, "groundedness").warn_only is True
+    assert _metric(cmp, "answer_correctness").warn_only is False
+
+
+def test_no_mde_for_relative_security_or_skipped_metrics(cfg: GateConfig) -> None:
+    cmp = compare_runs(make_run_data("a"), make_run_data("b"), cfg)
+    for name in ("latency_p95", "cost_per_success", "security_pass_rate"):
+        assert _metric(cmp, name).mde is None, name
+    few = compare_runs(make_run_data("a", cases=5), make_run_data("b", cases=5), cfg)
+    assert _metric(few, "answer_correctness").mde is None  # no CI, nothing to approximate
