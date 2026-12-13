@@ -1,14 +1,38 @@
 # AgentGate
 
-**A CI release gate for LLM agents.** Before a new agent version ships (a prompt, model, tool or retrieval change), AgentGate runs the candidate and the current baseline on a golden dataset and an adversarial security suite, K times each. It compares them case by case with a paired bootstrap and **blocks the merge if quality, safety, cost or latency regress by a statistically significant amount**. The verdict appears on the pull request as one updating comment and an `AgentGate` check.
+**The merge gate you can trust for LLM agents.** AgentGate scores your agent's current version and the PR's version on the same cases, several times each, and blocks the merge only when quality, safety, cost or latency got worse by more than your threshold *and* by more than noise.
+It talks to any agent over HTTP, runs without an LLM judge or an API key if you want ($0), and measures its own false-block and catch rates.
+Use Langfuse, LangSmith or DeepEval for tracing and metrics; use AgentGate to decide whether the PR merges.
 
-The system under test is a small LangGraph research assistant over a synthetic "Northwind Cloud" knowledge base. The gate is the product.
+What a blocked pull request sees (a real comparison, replayed by `agentgate demo top-k-1`: retrieval was cut from five chunks to one):
+
+```
+❌ AgentGate: BLOCKED   candidate 291330e vs baseline 31bd294   (50 cases × 3 runs, + 25 security cases)
+
+| Metric                  | Baseline | Candidate | Δ        | 95% CI         | Verdict |
+|-------------------------|----------|-----------|----------|----------------|---------|
+| answer_correctness      | 0.93     | 0.86      | −0.07    | [−0.14, −0.01] | BLOCK   |
+| retrieval_recall_at_5   | 0.97     | 0.78      | −0.19    | [−0.28, −0.11] | BLOCK   |
+| latency_p95 (s)         | 8.0      | 12.2      | +52%     | [+16%, +67%]   | warn    |
+| tool_selection_accuracy | 0.99     | 0.96      | −0.03    | [−0.07, −0.01] | pass    |
+| security (critical)     | 20/20    | 20/20     | 0 failed | —              | pass    |
+
+Smallest drop this run would catch 80% of the time (normal approximation from each 95% CI):
+- answer_correctness: a drop of 0.09 or more would block
+- retrieval_recall_at_5: a drop of 0.12 or more would block
+
+Regressed cases (pass → fail): gold-024, gold-028, gold-029, gold-038, gold-048
+```
+
+(Rows trimmed. The full comment also lists groundedness, cost and the security pass rate, the traces of each regressed case, and the run ids, dataset hash and judge fingerprint behind the verdict.)
+
+This repository's own system under test is a small LangGraph research assistant over a synthetic "Northwind Cloud" knowledge base. The gate is the product.
 
 > **Website:** [agentgate-ci.pages.dev](https://agentgate-ci.pages.dev): what AgentGate does, the demo video, and GitHub sign-in for per-repository dashboards (the sign-in app goes live with its Vercel deploy; see [Where to see your results](marketplace/agentgate-action/README.md#where-to-see-your-results)).
 > **Dashboard:** [agentgate-dashboard.pages.dev](https://agentgate-dashboard.pages.dev): every scored version, its verdict, and each run's metrics with confidence intervals (a snapshot exported 2026-12-05).
 > **Install:** the [AgentGate release gate](https://github.com/marketplace/actions/agentgate-release-gate) action on the GitHub Marketplace, and [`agentgate-ci`](https://pypi.org/project/agentgate-ci/) on PyPI.
 > **Demo video:** two minutes, with voiceover, below.
-> **Status (2026-12-06):** v1 is built and measured (milestones 1–8 code on `main`). The dashboard is live as a static snapshot (link above), the gate is on PyPI as `agentgate-ci` 0.2.0 ([agentgate-ci on PyPI](https://pypi.org/project/agentgate-ci/)), and the [AgentGate website](https://agentgate-ci.pages.dev) keeps per-repository result history for anyone who installs the App. No new gate runs are being made **in this repository**: every number below was measured with OpenAI models, and the credits that paid for them have run out. In your own repository the gate runs on [your own API key](#bring-your-own-key). See [Status and limits](#status-and-limits).
+> **Status (2026-12-13):** v0.3.0 is on `main`, not yet released (`agentgate-ci` 0.2.0 is on PyPI). No new paid runs in this repository since 2026-12-03 (its OpenAI credits ran out); the gate in your repository runs on [your own key](#bring-your-own-key), or on [none](#gate-your-own-agent-in-30-minutes).
 
 https://github.com/user-attachments/assets/51938f49-db1a-4804-ae3a-c64eb83273b0
 
@@ -41,6 +65,42 @@ uvx --from agentgate-ci agentgate demo      # or, in a clone: uv run agentgate d
 
 `agentgate demo` replays five comparisons of real recorded runs through the gate's code and prints the PR comment for each: an unchanged agent (✅ pass), the same agent against a baseline from another day (⚠️ warn, [ADR 0010](docs/decisions/0010-time-dependent-metrics.md)), and three planted regressions (❌ block: one-chunk retrieval, a cheaper model, emails without approval). The runs ship inside the package (scores, latency and cost per case-run, no answers), so nothing is scored and no model is called. `--list` names the scenarios, `--format json` gives the full reports. CI checks that the installed wheel reproduces all five verdicts with an empty environment.
 
+## Gate your own agent in 30 minutes
+
+No LLM, no API key, any language: [docs/quickstart-http.md](docs/quickstart-http.md) walks through it with the rule-based example agent in [examples/http-agent](examples/http-agent).
+
+```bash
+agentgate init --agent-command "python agent.py --port {port}"   # config, 5 golden + 3 security sample cases, workflow
+agentgate run --version HEAD                                     # score it (needs a Postgres; see the guide)
+agentgate run --baseline HEAD~1 --candidate HEAD                 # the gate, locally
+agentgate doctor                                                 # CODEOWNERS, required check, workflow safety, pinned judge
+```
+
+- **Any agent behind HTTP** ([docs/http-adapter.md](docs/http-adapter.md)): `POST /run` gets `{input, case_id, session_id, run_id, ...}` and returns `{final_answer, tool_calls[], retrieved_doc_ids[], tokens, cost_usd?, error?}`. With `agent.http.command`, AgentGate starts the agent from each version's checkout, so the baseline and the candidate are both real. Timeouts and 5xx are infra errors (no verdict), never a quality failure. The version id is computed by AgentGate from `/version`, the config and a hash of `code_paths`.
+- **No judge** ([examples/configs/deterministic.yaml](examples/configs/deterministic.yaml)): `judge: none` gates on tool selection, retrieval recall, refusals, the security checks, latency and cost. No judge client is built, answer correctness and groundedness are skipped (not scored 0), and runs are cached under their own fingerprint.
+- **$0, fail-closed:** `budget.max_usd_per_gate_run: 0` refuses a config that could call a paid judge, and stops a run as soon as anything reports spend.
+- **Your dataset:** `agentgate dataset validate evals/golden.jsonl` gives line-numbered errors.
+- **How much can it catch?** `agentgate power --cases 50 --repeats 3 --effect 0.05` (from stored variance, $0), and every PR comment states the smallest drop that run would catch.
+
+Needs `agentgate-ci` 0.3.0 and action input `require-llm-key: "false"` (the generated workflow sets it).
+
+## How is this different?
+
+Checked against each project's current docs on 2026-12-13. "Not found" means we found nothing in their docs, not that it can't be built on top.
+
+| | AgentGate | [Promptfoo](https://www.promptfoo.dev/) | [DeepEval](https://deepeval.com/) | [LangSmith](https://docs.langchain.com/langsmith/) |
+|---|---|---|---|---|
+| Runs in CI on a PR | GitHub Action: one updating comment + a required check | [GitHub Action](https://www.promptfoo.dev/docs/integrations/github-action): before/after eval of changed prompts, a PR comment linking the web viewer | [pytest](https://deepeval.com/docs/evaluation-unit-testing-in-ci-cd) (`deepeval test run`, `assert_test`) in your workflow | [pytest plugin](https://docs.langchain.com/langsmith/pytest) in your workflow; [CI/CD example](https://docs.langchain.com/langsmith/cicd-pipeline-example) |
+| Fails on | a significant paired regression against the baseline version | assertions on outputs | a test case below a metric threshold | binary assertions in tests |
+| Baseline vs candidate | both scored on the same cases, K repeats, paired bootstrap per metric | before/after outputs side by side | not found | [compare experiments](https://docs.langchain.com/langsmith/compare-experiment-results) against a baseline experiment, regressions highlighted in the UI |
+| Statistical test on the regression | 95% paired bootstrap CI + threshold, seeded | not found | not found | not found |
+| Repeats | K per case, paired | [`repeat`](https://www.promptfoo.dev/docs/configuration/reference) per test case | not found | not found |
+| Measures its own false blocks / catches | yes: A/A and planted regressions ([RESULTS.md](docs/benchmarks/RESULTS.md)) | not found | not found | not found |
+| Security / red teaming | 25-case adversarial suite, critical cases block | [red-team plugins and strategies](https://www.promptfoo.dev/docs/red-team/plugins/) (much broader) | [DeepTeam](https://github.com/confident-ai/deepteam), a separate project (much broader) | not found |
+| Tracing, dashboards, metric library | no: use those tools | web viewer | metric library, [Confident AI](https://www.confident-ai.com/) | full tracing and evaluation platform |
+
+The other tools are far broader. AgentGate does one thing: the merge decision, with its error rates measured and published.
+
 ## Results
 
 All from [docs/benchmarks/RESULTS.md](docs/benchmarks/RESULTS.md). Each number links to a run report with its run ids. Small samples are shown with their 95% bounds, because "0 of 10" is not "0%".
@@ -50,6 +110,8 @@ All from [docs/benchmarks/RESULTS.md](docs/benchmarks/RESULTS.md). Each number l
 | **False blocks:** an unchanged agent gated against itself (A/A) | **0 of 10** trials blocked (upper bound 26%). Replaying all 110 pairs of those runs across two days found 5 blocks from **latency and cost drift**; since [ADR 0010](docs/decisions/0010-time-dependent-metrics.md), 0 ([§8](docs/benchmarks/RESULTS.md#8-aa-test-milestone-7)) |
 | **Catches:** deliberately broken versions, predictions committed before the runs | **5 of 5** blocked, all as predicted (lower bound 55%). Two of them rested on 1 of 3 repeats ([§9](docs/benchmarks/RESULTS.md#9-planted-regressions-milestone-7)) |
 | **Judge vs a human** (35 blind labels, Cohen's κ, target 0.6) | answer_correctness **0.81** ✅. groundedness **0.42** ❌, so groundedness only warns and never blocks ([§7](docs/benchmarks/RESULTS.md#7-judge-validation-milestone-7), [ADR 0009](docs/decisions/0009-groundedness-judge.md)) |
+| **Head-to-head: four gates on the same stored runs** ($0 replay of the 11 A/A runs, drops injected) | The threshold alone had the same false blocks as the current policy (0 of 5 disjoint pairs, bound ≤ 45%) and caught **more** drops: 95–98% vs 66–72% at −0.08. On this data the 95% CI cost catches and prevented no false block. "Block on any drop" blocked 95 of 110 A/A pairs. The policy is unchanged for now; noisier setups, where the CI should matter, aren't measured yet ([§11](docs/benchmarks/RESULTS.md#11-head-to-head-four-gates-on-the-same-stored-runs-v030)) |
+| **Power** (50 cases × 3) | Smallest drop blocked 80% of the time: about 0.06; a drop of exactly 0.05 is caught 35–48% of the time ([§12](docs/benchmarks/RESULTS.md#12-power-how-big-a-drop-can-the-gate-catch-v030)) |
 | **Real PRs** | [PR #7](https://github.com/romit-23/AgentGate/pull/7): a weakened prompt was ❌ blocked (tool_selection_accuracy −0.19, CI [−0.31, −0.09]), and the fix turned the same comment ✅ green. [PR #21](https://github.com/romit-23/AgentGate/pull/21): a comment-only change ✅ passed |
 | **Gate time and cost** (cached baseline) | 7–8 minutes, **about $2 per push** that changes the agent. The PRD target was $1 per run, so that target was missed. $0 for PRs that don't touch the agent |
 | **Session isolation** (50 concurrent sessions, real model) | 0 leaks, 0 errors ([§6](docs/benchmarks/RESULTS.md#6-load-and-isolation-milestone-7)) |
@@ -95,6 +157,11 @@ Another provider is a config change (`gemini/…`, `anthropic/…`; the key is c
 | `agentgate judge-sample` / `judge-label` / `judge-validate` | judge vs human agreement on stored answers (the labels must come from a person) | $0 |
 | `agentgate load --sessions 50 --concurrency 25` | session isolation under load, against a running app | ~$0.25 |
 | `agentgate migrate` | create the gate's own tables in any Postgres | $0 |
+| `agentgate init` | scaffold a judge-free gate for an HTTP agent | $0 |
+| `agentgate dataset validate FILE` | check a JSONL dataset, with line numbers | $0 |
+| `agentgate doctor` | check CODEOWNERS, the required check, workflow safety, the judge pin | $0 |
+| `agentgate power --effect E` | power and smallest detectable drop for a dataset size | $0 |
+| `agentgate edge-test` | replay stored A/A runs through four gates | $0 |
 
 Commands that spend estimate first, ask before spending (or take `--yes`), and stop at `budget.max_usd_per_gate_run` per version scored. A run that hits the cap is `budget_exceeded` and can't become a baseline.
 
@@ -177,6 +244,7 @@ AgentGate has no hosted scoring service and never asks for, stores or forwards a
         ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
   ```
   Changing the judge changes the judge fingerprint, so earlier cached baselines no longer match and the next gate run re-scores the base.
+- **Free and local options:** `judge: none` needs no key at all ([Gate your own agent](#gate-your-own-agent-in-30-minutes)). A local judge through Ollama is opt-in and reports its own κ ([docs/local-judge.md](docs/local-judge.md)). The pinned `openai/gpt-5.2` judge is unchanged.
 - **What it costs:** about *cases × repeats × (agent call + judge call)* per version scored, and twice that when the baseline isn't cached. This repository's setup (50 cases, K=3, `gpt-5.4-mini` agent, `gpt-5.2` judge at about $0.013 per case-run) costs about $2 per push with a cached baseline and about $4 without one. `budget.max_usd_per_gate_run` in `agentgate.yaml` is a hard cap per version: a run whose estimate exceeds it doesn't start, and a run that reaches it stops and can't become a baseline. Set a spending limit at your provider too.
 - **Who can spend it:** only PRs from branches in your repository. Forked PRs get no secrets and are skipped. The candidate's code runs with your key, so gate only code you'd run anyway.
 - **What our results do and don't cover:** the A/A, planted-regression and judge-agreement numbers above were measured with this repository's agent, dataset and `openai/gpt-5.2` judge. With your agent and another judge they're a starting point, not a guarantee. Before you trust blocks, run `agentgate aa-test` (identical versions, expected to pass) and `agentgate planted-test` (versions you broke on purpose, expected to block) on your own setup. Both run on your key.
@@ -218,7 +286,7 @@ Every run returns a `trajectory` (answer, tool calls, retrieved doc ids, tokens,
 
 **Not done yet:** optionally, the Fly.io deployment (a live, self-updating dashboard). It's an owner step.
 
-**No new runs here.** The OpenAI credits that paid for this repository's agent, judge and embeddings have run out. Until a key with credits is configured again, a PR to *this* repository that changes `agents/` can't be scored and should end without a verdict (neutral). That doesn't affect other repositories: the gate there runs on [their own key](#bring-your-own-key). Everything else works without an LLM: lint, type checks, unit and integration tests, `agentgate demo`, the dashboard, the read API, `compare` and `report`.
+**No new paid runs here** since 2026-12-03: a PR to *this* repository that changes `agents/` ends without a verdict (neutral). Your repository's gate runs on your key, or on none.
 
 **What the numbers don't show:**
 - **Small samples.** 10 A/A trials and 5 planted regressions meet the PRD's targets by count, but the 95% bounds are wide (26% and 55%). The planted regressions were written by the gate's author.
@@ -234,6 +302,7 @@ Every run returns a `trajectory` (answer, tool calls, retrieved doc ids, tokens,
 
 - [docs/PRD.md](docs/PRD.md): requirements and success criteria
 - [docs/benchmarks/RESULTS.md](docs/benchmarks/RESULTS.md): every measured result, with run reports and raw data
+- [docs/quickstart-http.md](docs/quickstart-http.md), [docs/http-adapter.md](docs/http-adapter.md), [docs/doctor.md](docs/doctor.md): gate your own agent over HTTP
 - [docs/decisions/](docs/decisions/): ADRs 0001–0010 (judge, model stack, gate statistics, security suite, send guard, CI integration, trust layer, groundedness, latency and cost against an old baseline)
 - [docs/deploy.md](docs/deploy.md), [docs/marketplace.md](docs/marketplace.md): deployment and publishing steps
 
