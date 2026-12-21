@@ -9,9 +9,8 @@
   <link rel="canonical" href="{{ canonical }}">
   {% if not page.indexed %}<meta name="robots" content="noindex">
   {% endif %}
-  <meta name="color-scheme" content="dark light">
-  <meta name="theme-color" content="#0a0c10" media="(prefers-color-scheme: dark)">
-  <meta name="theme-color" content="#f7f7f5" media="(prefers-color-scheme: light)">
+  <meta name="color-scheme" content="light">
+  <meta name="theme-color" content="#f6f4ef">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="AgentGate">
   <meta property="og:title" content="{{ page.title }}">
@@ -28,22 +27,17 @@
   <link rel="icon" href="/static/img/favicon.svg" type="image/svg+xml">
   <link rel="icon" href="/favicon.ico" sizes="32x32">
   <link rel="apple-touch-icon" href="/static/img/apple-touch-icon.png">
-  <link rel="preload" href="/static/fonts/inter-var-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/static/fonts/instrument-sans-var-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/static/css/site.css">
-  {% if page.motion %}
-  <script src="/static/js/js-on.js"></script>
-  <script src="/static/vendor/gsap.min.js" defer></script>
-  <script src="/static/vendor/ScrollTrigger.min.js" defer></script>
-  {% endif %}
   <script src="/static/js/site.js" defer></script>
   {% block head %}{% endblock %}
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
-  <header class="nav" data-intro="nav">
+  <header class="nav">
     <nav class="wrap nav-inner" aria-label="Main">
       <a class="brand" href="/">
-        <img src="/static/img/logo.svg" width="24" height="24" alt="">
+        <img src="/static/img/logo.svg" width="22" height="22" alt="">
         <span>AgentGate</span>
       </a>
       <div class="nav-links">
@@ -57,8 +51,8 @@
         <a class="btn btn-ghost btn-sm" href="/app">Dashboard</a>
         <a class="nav-user" href="/app/settings" aria-label="Settings for {{ user.login }}">{% if user.avatar_url %}<img src="{{ user.avatar_url }}" width="28" height="28" alt="">{% endif %}<span class="long">{{ user.login }}</span></a>
         {% else %}
-        <a class="btn btn-ghost btn-sm" href="/signin">Sign in</a>
-        <a class="btn btn-primary btn-sm" href="/signup"><span class="long">Create free account</span><span class="short">Sign up</span></a>
+        <a href="/signin">Sign in</a>
+        <a class="btn btn-ghost btn-sm" href="/signup"><span class="long">Create free account</span><span class="short">Sign up</span></a>
         {% endif %}
       </div>
     </nav>
