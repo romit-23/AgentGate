@@ -9,6 +9,11 @@
 - Fewer than `policy.min_paired_cases` paired cases: no CI, and the policy skips the metric.
 - security_pass_rate is an absolute metric over the two SECURITY runs (a separate dataset);
   without them it is reported as not run, and the policy skips it.
+- Minimum detectable regression (`mde`, 0-1 metrics with `max_regression` and a CI, not
+  security_pass_rate): the smallest true drop this comparison would flag with 80% power, by the
+  normal approximation from its own CI (agentgate/stats/power.py). It is left out of plain
+  dumps (the stored decision, the website upload keep their format); `render_json` includes it
+  through `POWER_CONTEXT`.
 
 This module computes; it never decides. Thresholds and hard rules live in policy.py.
 """
@@ -17,12 +22,23 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal
 
 import numpy as np
-from pydantic import BaseModel
+from pydantic import (
+    BaseModel,
+    SerializationInfo,
+    SerializerFunctionWrapHandler,
+    model_serializer,
+)
 
-from agentgate.config import RELATIVE_METRICS, GateConfig, metric_key
+from agentgate.config import (
+    RELATIVE_METRICS,
+    GateConfig,
+    GateRule,
+    metric_key,
+    success_threshold,
+)
 from agentgate.gate.data import RunData
 from agentgate.stats.bootstrap import (
     IndexArray,
@@ -33,10 +49,14 @@ from agentgate.stats.bootstrap import (
     pooled_p95,
     resample_indices,
 )
+from agentgate.stats.power import mde_from_interval
 
 Kind = Literal["absolute", "relative"]
 _IndexFn = Callable[[int], IndexArray]  # n paired cases -> the shared (resamples, n) matrix
 SECURITY_METRIC = "security_pass_rate"
+# Serialization context that keeps the power fields (`mde`, `warn_only`) in a dump.
+POWER_CONTEXT: dict[str, bool] = {"power": True}
+_POWER_FIELDS = ("mde", "warn_only")
 
 
 class MetricComparison(BaseModel):
@@ -49,6 +69,22 @@ class MetricComparison(BaseModel):
     ci_high: float | None = None
     n_cases: int
     note: str | None = None
+    # The smallest true drop flagged with 80% power (normal approximation from the CI; optimistic
+    # below ~20 cases x 1 repeat). None: not a 0-1 `max_regression` metric, no CI, or a report
+    # stored before v0.3.
+    mde: float | None = None
+    warn_only: bool = False  # the rule only warns (ADR 0009): the MDE line says "warn"
+
+    @model_serializer(mode="wrap")
+    def _power_only_on_request(
+        self, handler: SerializerFunctionWrapHandler, info: SerializationInfo
+    ) -> Any:
+        data = handler(self)
+        context = info.context if isinstance(info.context, dict) else {}
+        if isinstance(data, dict) and not context.get("power"):
+            for name in _POWER_FIELDS:
+                data.pop(name, None)
+        return data
 
 
 class FlippedCase(BaseModel):
@@ -106,10 +142,10 @@ def compare_runs(
         return indices[n]
 
     metrics: list[MetricComparison] = []
-    for name in cfg.gates:
+    for name, rule in cfg.gates.items():
         if name == SECURITY_METRIC:
             if security is not None:
-                metrics.append(_absolute(name, security[0], security[1], cfg, idx))
+                metrics.append(_absolute(name, rule, security[0], security[1], cfg, idx))
             else:
                 metrics.append(
                     MetricComparison(
@@ -125,7 +161,7 @@ def compare_runs(
         elif name in RELATIVE_METRICS:
             metrics.append(_relative(name, base, cand, cfg, idx))
         else:
-            metrics.append(_absolute(name, base, cand, cfg, idx))
+            metrics.append(_absolute(name, rule, base, cand, cfg, idx))
     return Comparison(
         metrics=metrics,
         flipped=_flipped(base, cand, cfg.scoring.success_threshold),
@@ -147,7 +183,7 @@ def _too_few(n: int, cfg: GateConfig) -> str | None:
 
 
 def _absolute(
-    name: str, base: RunData, cand: RunData, cfg: GateConfig, idx: _IndexFn
+    name: str, rule: GateRule, base: RunData, cand: RunData, cfg: GateConfig, idx: _IndexFn
 ) -> MetricComparison:
     key = metric_key(name)
     b, c = base.case_means(key), cand.case_means(key)
@@ -168,6 +204,11 @@ def _absolute(
     iv: Interval | None = None
     if note is None:
         iv = paired_mean_delta(bv, cv, idx(len(ids)), confidence=cfg.stats.confidence)
+    mde: float | None = None
+    if iv is not None and rule.max_regression is not None and name != SECURITY_METRIC:
+        mde = mde_from_interval(
+            iv.low, iv.high, threshold=rule.max_regression, confidence=cfg.stats.confidence
+        )
     return MetricComparison(
         metric=name,
         kind="absolute",
@@ -178,13 +219,15 @@ def _absolute(
         ci_high=iv.high if iv else None,
         n_cases=len(ids),
         note=note,
+        mde=mde,
+        warn_only=rule.warn_only,
     )
 
 
 def _relative(
     name: str, base: RunData, cand: RunData, cfg: GateConfig, idx: _IndexFn
 ) -> MetricComparison:
-    threshold = cfg.scoring.success_threshold
+    threshold = success_threshold(cfg)
     if name == "latency_p95":
         b_lat, c_lat = base.latencies(), cand.latencies()
         ids = sorted(set(b_lat) & set(c_lat))
@@ -207,7 +250,13 @@ def _relative(
     note = _too_few(n, cfg)
     if b_val is None or c_val is None or b_val == 0:
         side = "baseline" if b_val is None or b_val == 0 else "candidate"
-        reason = "no successes" if name == "cost_per_success" else "no data"
+        if b_val == 0:
+            # A relative change from 0 is undefined (e.g. an agent that reports no cost).
+            reason = "zero"
+        elif name == "cost_per_success":
+            reason = "no successes"
+        else:
+            reason = "no data"
         return MetricComparison(
             metric=name,
             kind="relative",

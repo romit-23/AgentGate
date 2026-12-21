@@ -7,9 +7,10 @@
   results: never retried, always scored. See docs/TODO.md ("Gemini call hangs").
 - Each attempt is a fresh agent session (`RunContext.attempt`): a retry never sees a failed
   attempt's history or a pending approval.
-- Budget guard: no new case-run starts once this run's agent + judge spend reaches the cap. It is
-  checked between case-runs, so the overshoot is at most `concurrency` case-runs plus the judge
-  calls in flight. A `budget_exceeded` run has partial metrics and must not be used as a baseline.
+- Budget guard: no new case-run starts once this run's agent + judge spend reaches the cap (with
+  a $0 cap: once any spend is reported, see agentgate/budget.py). It is checked between
+  case-runs, so the overshoot is at most `concurrency` case-runs plus the judge calls in flight.
+  A `budget_exceeded` run has partial metrics and must not be used as a baseline.
 - Status `failed`: the run crashed (or was cancelled), or a case result could not be stored. The
   `eval_runs` row is always finished, never left `running`.
 - The runner only knows the AgentAdapter protocol; it never imports agent code.
@@ -26,7 +27,8 @@ from typing import Literal
 from pydantic import BaseModel
 
 from agentgate.adapters.base import AgentAdapter, AgentVersion, Case, RunContext, Trajectory
-from agentgate.config import GateConfig
+from agentgate.budget import budget_reached
+from agentgate.config import GateConfig, success_threshold
 from agentgate.scorers.aggregate import CaseRunResult, RunMetrics, aggregate
 from agentgate.scorers.case_scorer import CaseScorer, GoldenScorer
 from agentgate.scorers.judge import Judge
@@ -105,7 +107,7 @@ class EvalRunner:
         async def one(case: Case, repeat: int) -> None:
             nonlocal done
             async with semaphore:
-                if self._spent >= self._config.budget.max_usd_per_gate_run:
+                if budget_reached(self._spent, self._config.budget.max_usd_per_gate_run):
                     self._skipped += 1
                     return
                 result = await self._run_case(case, repeat, version, run_id)
@@ -143,7 +145,7 @@ class EvalRunner:
     async def _finish(
         self, run_id: str, status: FinalStatus, results: list[CaseRunResult]
     ) -> RunMetrics:
-        metrics = aggregate(results, success_threshold=self._config.scoring.success_threshold)
+        metrics = aggregate(results, success_threshold=success_threshold(self._config))
         try:
             await self._store.finish_run(
                 run_id,

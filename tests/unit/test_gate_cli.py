@@ -146,6 +146,11 @@ def test_a_regression_blocks(gate: dict[str, Any]) -> None:
     decision = gate["store"].decisions[0]
     assert decision.verdict == "block"
     assert any(r.startswith("answer_correctness: ") for r in decision.reasons)
+    # The stored report keeps the per-metric MDE (A3), for `agentgate report` and the dashboard.
+    stored = {
+        m["comparison"]["metric"]: m["comparison"] for m in decision.report["verdict"]["metrics"]
+    }
+    assert stored["answer_correctness"]["mde"] is not None
 
 
 def test_a_groundedness_regression_only_warns(gate: dict[str, Any]) -> None:

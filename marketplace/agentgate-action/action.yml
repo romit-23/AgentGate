@@ -51,6 +51,11 @@ inputs:
   github-token:
     description: Token for the PR comment and the check run (needs pull-requests and checks write).
     default: ${{ github.token }}
+  require-llm-key:
+    description: >-
+      'true' skips the gate when no OPENAI/GEMINI/ANTHROPIC key is set. Set 'false' for a config
+      with `judge: none` and an agent that needs no key (deterministic-only mode, v0.3.0).
+    default: "true"
   dashboard-url:
     description: >-
       An AgentGate website (its app address) to upload each result to, for history across pull
@@ -88,3 +93,4 @@ runs:
         # Passed explicitly: a nested action's default would be evaluated in its own context.
         github-token: ${{ inputs.github-token }}
         dashboard-url: ${{ inputs.dashboard-url }}
+        require-llm-key: ${{ inputs.require-llm-key }}

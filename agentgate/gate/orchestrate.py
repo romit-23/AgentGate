@@ -30,7 +30,7 @@ from typing import Literal
 from pydantic import BaseModel, ValidationError
 
 from agentgate.config import ConfigError, GateConfig
-from agentgate.gate.compare import Comparison, compare_runs
+from agentgate.gate.compare import POWER_CONTEXT, Comparison, compare_runs
 from agentgate.gate.data import RunData, SuiteResult, WorkerResult
 from agentgate.gate.policy import HardRuleResult, SecurityOutcome, decide
 from agentgate.gate.security import security_outcome
@@ -280,7 +280,8 @@ async def finish(
             metric_deltas=[m.model_dump(mode="json") for m in verdict.metrics],
             reasons=_reasons(report),
             flipped_cases=[f.model_dump(mode="json") for f in verdict.flipped],
-            report=report.model_dump(mode="json"),
+            # With the per-metric MDE (A3), so `agentgate report` and the dashboard show it too.
+            report=report.model_dump(mode="json", context=POWER_CONTEXT),
             seed=cfg.stats.seed,
             resamples=cfg.stats.resamples,
             pr_number=pr_number,

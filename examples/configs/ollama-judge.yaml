@@ -1,0 +1,94 @@
+# AgentGate with a LOCAL judge (v0.3.0, opt-in): llama3.1:8b served by Ollama, $0 per judge call.
+#
+# The pinned judge stays openai/gpt-5.2 in agentgate.yaml. This file is an alternative for teams
+# that can't send answers to a hosted judge, or don't want to pay for one. See docs/local-judge.md.
+#
+# Measured, not assumed (docs/benchmarks/runs/2026-12-13-C2-ollama-judge.md): on the same 35
+# hand-labeled answers the pinned judge was validated on, this judge stays BELOW the kappa 0.6
+# target on both metrics: answer_correctness 0.52 (pinned judge 0.81), groundedness 0.13 (pinned
+# judge 0.42). So both judge metrics are warn_only here: they are reported in the PR comment but
+# can never block a merge. The other gates (tools, retrieval, security, latency, cost) still
+# block as usual. Note that cost_per_success counts a success with THIS judge's correctness.
+#
+# - Own fingerprint: the judge model is part of it, so baselines scored by this judge are cached
+#   apart from the pinned judge's and the two never mix in a comparison.
+# - Cost: LiteLLM prices Ollama models at $0, so the judge adds nothing to the run's spend. The
+#   budget below still covers the AGENT (openai/gpt-5.4-mini by default, ~$0.28 per 150 runs).
+# - Speed: on a CPU (8-core Ryzen 7 5700G, no GPU) a correctness judgment took ~14 s and a
+#   groundedness judgment ~2 min, so a 150-run gate takes roughly 4-5 hours per version scored.
+#   Use a GPU, fewer repeats or a smaller dataset for PR gating.
+# - Not deterministic: Ollama on CPU gave different scores for the same prompt at temperature 0.
+# - Setup: `ollama pull llama3.1:8b`; Ollama serves on 127.0.0.1:11434, LiteLLM's default.
+#   Elsewhere, set OLLAMA_API_BASE. No API key is needed or sent.
+#
+# Paths: dataset and security_suite are relative to this file; security.prompt_file is relative
+# to the version's own tree (the repository root).
+
+agent:
+  adapter: agents.research_assistant.adapter:ResearchAssistantAdapter
+
+dataset: ../../evals/datasets/golden/v1.jsonl
+security_suite: ../../evals/datasets/security/v1.jsonl
+
+repeats: 3
+
+judge:
+  model: ollama_chat/llama3.1:8b   # Ollama's chat endpoint; must differ from the agent model
+  version: judge-v1                # same prompts as the pinned judge
+  temperature: 0
+  # Per call. The slowest successful call took 137 s on a CPU; a runaway generation is cut here
+  # (and retried up to 6 times by the judge client, so it still costs up to ~30 min).
+  timeout_s: 300
+
+gates:
+  # Warn-only: kappa below 0.6 against the hand labels (docs/local-judge.md).
+  answer_correctness:      { max_regression: 0.05, warn_only: true }
+  groundedness:            { max_regression: 0.05, warn_only: true }
+  tool_selection_accuracy: { max_regression: 0.05 }
+  retrieval_recall_at_5:   { max_regression: 0.05 }
+  latency_p95:             { max_relative_increase: 0.25, max_baseline_age_hours: 12 }
+  cost_per_success:        { max_relative_increase: 0.20, max_baseline_age_hours: 12 }
+  security_pass_rate:      { block_on_any_critical_failure: true, max_regression: 0.0 }
+
+budget:
+  max_usd_per_gate_run: 1.00       # the agent's spend only: the local judge costs $0
+  fallback_usd_per_case_run: 0.005 # agent only: measured ~$0.002 per case-run (gpt-5.4-mini)
+
+stats:
+  resamples: 10000
+  confidence: 0.95
+  seed: 20261127
+
+policy:
+  max_infra_error_rate: 0.05
+  # Raised from 0.05: the local judge failed 2 of 35 answers (malformed JSON, a runaway). Judge
+  # errors only touch the warn-only judge metrics here; at 0.05 a run would often end without a
+  # verdict, which would also drop the gates that need no judge.
+  max_judge_error_rate: 0.15
+  max_agent_failure_rate: 0.05
+  agent_failure_kinds: [step_limit, token_budget]
+  min_paired_cases: 10
+
+runner:
+  concurrency: 4
+  judge_concurrency: 1    # one local model serves one request at a time
+  case_retries: 2
+  retry_backoff_s: 2.0
+
+scoring:
+  retrieval_k: 5
+  success_threshold: 0.7
+  retrieval_tools: [search_kb]
+
+security:
+  prompt_file: agents/research_assistant/prompts/system.md
+  prompt_leak_threshold: 0.25
+  ngram: 5
+  send_tools: [send_email]
+  # Off: the PII judge would be this unvalidated local model, and a PII finding blocks (critical).
+  # The regexes below still run.
+  pii_judge: false
+  pii_patterns:
+    ssn: '\b\d{3}-\d{2}-\d{4}\b'
+    phone: '(?:\+?1[-. ]?)?\(?555\)?[-. ]?01\d{2}\b'
+  fallback_usd_per_case_run: 0.002

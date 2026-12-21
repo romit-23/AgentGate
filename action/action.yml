@@ -46,6 +46,11 @@ inputs:
   github-token:
     description: Token for the PR comment and the check run (needs pull-requests and checks write).
     default: ${{ github.token }}
+  require-llm-key:
+    description: >-
+      'true' skips the gate when no OPENAI/GEMINI/ANTHROPIC key is set. Set 'false' for a config
+      with `judge: none` and an agent that needs no key (deterministic-only mode, v0.3.0).
+    default: "true"
   dashboard-url:
     description: >-
       An AgentGate website (its app address) to upload each result to, for history across pull
@@ -77,13 +82,14 @@ runs:
         HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
         THIS_REPO: ${{ github.repository }}
         PR_NUMBER: ${{ github.event.pull_request.number }}
+        REQUIRE_LLM_KEY: ${{ inputs.require-llm-key }}
       run: |
         reason=""
         if [ -z "$PR_NUMBER" ]; then
           reason="Not a pull_request event: nothing to compare."
         elif [ -n "$HEAD_REPO" ] && [ "$HEAD_REPO" != "$THIS_REPO" ]; then
           reason="This pull request comes from a fork ($HEAD_REPO)."
-        elif [ -z "${OPENAI_API_KEY}${GEMINI_API_KEY}${ANTHROPIC_API_KEY}" ]; then
+        elif [ "$REQUIRE_LLM_KEY" != "false" ] && [ -z "${OPENAI_API_KEY}${GEMINI_API_KEY}${ANTHROPIC_API_KEY}" ]; then
           reason="No LLM API key is set (add OPENAI_API_KEY under Settings → Secrets → Actions)."
         fi
         if [ -n "$reason" ]; then

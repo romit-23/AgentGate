@@ -2,6 +2,8 @@
 
 The markdown PR comment (reporters/markdown.py) is rendered from this model, and
 `gate_decisions.report_json` stores it, so a decision can be re-rendered later.
+`render_json` also writes each 0-1 metric's minimum detectable regression (`mde`, `warn_only`,
+optional fields since v0.3); plain dumps (the stored decision, the website upload) leave them out.
 """
 
 from __future__ import annotations
@@ -9,6 +11,7 @@ from __future__ import annotations
 from pydantic import BaseModel
 
 from agentgate.config import StatsSection
+from agentgate.gate.compare import POWER_CONTEXT
 from agentgate.gate.policy import GateVerdict, SecurityOutcome
 
 
@@ -43,4 +46,4 @@ class GateReport(BaseModel):
 
 
 def render_json(report: GateReport) -> str:
-    return report.model_dump_json(indent=2)
+    return report.model_dump_json(indent=2, context=POWER_CONTEXT)
