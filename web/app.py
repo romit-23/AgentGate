@@ -60,7 +60,6 @@ PAGES = (
         "A release gate for LLM agents. AgentGate tests every pull request that changes your "
         "agent, old version against new, and blocks the merge when quality, safety, cost or "
         "speed get worse.",
-        motion=True,
     ),
     Page(
         "/signin",

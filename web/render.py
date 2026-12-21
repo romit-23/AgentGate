@@ -33,7 +33,6 @@ class Page:
     title: str
     description: str
     indexed: bool = True  # in the sitemap, and no `noindex`
-    motion: bool = False  # loads GSAP
     variant: str = ""
 
 
