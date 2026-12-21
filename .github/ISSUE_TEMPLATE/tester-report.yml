@@ -1,0 +1,54 @@
+name: Tester report (30-minute guide)
+description: You tried to gate your own agent with docs/quickstart-http.md. Tell us how it went.
+title: "Tester report: "
+labels: ["tester-report"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for testing AgentGate. Getting stuck is a useful result too.
+        Please don't paste API keys, private prompts or customer data.
+  - type: input
+    id: minutes
+    attributes:
+      label: Total time (minutes)
+      description: From the start of the guide until a PR that breaks your agent got a blocking AgentGate check. If you didn't get there, say how far you got.
+    validations:
+      required: true
+  - type: dropdown
+    id: finished
+    attributes:
+      label: Did you get a blocking check on a breaking PR?
+      options:
+        - "Yes"
+        - "Partly (the gate ran, but not in CI or not blocking)"
+        - "No"
+    validations:
+      required: true
+  - type: input
+    id: agent
+    attributes:
+      label: Your agent
+      description: Language or framework, and roughly what it does (e.g. "Node + LangChain.js, answers support questions").
+  - type: textarea
+    id: stuck
+    attributes:
+      label: Where did you get stuck or slow down?
+      description: Step numbers from the guide help. Paste error messages (without secrets).
+  - type: textarea
+    id: contract
+    attributes:
+      label: Did the HTTP contract fit your agent?
+      description: docs/http-adapter.md. What was missing or awkward?
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: agentgate --version, OS, Python version.
+  - type: dropdown
+    id: credit
+    attributes:
+      label: Credit in the results
+      options:
+        - With my GitHub handle
+        - Anonymously
