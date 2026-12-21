@@ -1,5 +1,5 @@
 # Local tools talk to the compose DB on host port 5433 (see docker-compose.yml).
-.PHONY: install test test-integration test-live lint fmt up down migrate ingest eval eval-security validate-datasets gate judge-label judge-validate load coverage site web web-site web-captions web-hls web-migrate web-vercel test-e2e
+.PHONY: install test test-integration test-live lint fmt up down migrate ingest eval eval-security validate-datasets gate judge-label judge-validate load coverage site web web-site web-captions web-hls web-migrate web-vercel web-cards test-e2e
 
 install:
 	uv sync
@@ -79,6 +79,10 @@ web-site:
 # headers module, pinned dependencies and an entry point. Then: cd web-vercel && npx vercel deploy
 web-vercel:
 	uv run python -m web.tools.vercel --out web-vercel
+
+# The social card and the video poster, in the site's design (Playwright + system Chrome).
+web-cards:
+	uv run --group e2e python -m web.tools.cards
 
 # The demo video as HLS segments (no re-encode), for Safari: Cloudflare Pages has no range requests.
 web-hls:
