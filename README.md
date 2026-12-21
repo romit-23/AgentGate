@@ -32,6 +32,7 @@ This repository's own system under test is a small LangGraph research assistant 
 > **Dashboard:** [agentgate-dashboard.pages.dev](https://agentgate-dashboard.pages.dev): every scored version, its verdict, and each run's metrics with confidence intervals (a snapshot exported 2026-12-05).
 > **Install:** the [AgentGate release gate](https://github.com/marketplace/actions/agentgate-release-gate) action on the GitHub Marketplace, and [`agentgate-ci`](https://pypi.org/project/agentgate-ci/) on PyPI.
 > **Demo video:** two minutes, with voiceover, below.
+> **Help wanted:** 3 volunteers to gate their own agent in 30 minutes, and co-maintainers. See [Help wanted](#help-wanted-testers-and-co-maintainers).
 > **Status (2026-12-21):** v0.3.0 is the current release (`agentgate-ci` 0.3.0 on PyPI, action v0.3.0). No new paid runs in this repository since 2026-12-03 (its OpenAI credits ran out); the gate in your repository runs on [your own key](#bring-your-own-key), or on [none](#gate-your-own-agent-in-30-minutes).
 
 https://github.com/user-attachments/assets/51938f49-db1a-4804-ae3a-c64eb83273b0
@@ -83,6 +84,34 @@ agentgate doctor                                                 # CODEOWNERS, r
 - **How much can it catch?** `agentgate power --cases 50 --repeats 3 --effect 0.05` (from stored variance, $0), and every PR comment states the smallest drop that run would catch.
 
 Needs `agentgate-ci` 0.3.0 and action input `require-llm-key: "false"` (the generated workflow sets it).
+
+## Help wanted: testers and co-maintainers
+
+AgentGate has one maintainer so far, and nobody outside this repository has gated their own agent with it yet. Two kinds of help would make the biggest difference.
+
+### Test it on your own agent (about 30 minutes, $0)
+
+The goal of v0.3.0 is that someone who has never seen AgentGate can gate their own agent in 30 minutes or less. We need **3 volunteers** to check whether that's true.
+
+- **You need:** an agent or chatbot you can run on your machine, in any language, that can answer over HTTP (or that you can wrap in a small HTTP server), plus Python 3.12, [uv](https://docs.astral.sh/uv/), git and Docker (or any Postgres 16). No API key and no LLM judge: the guide uses judge-free mode, so it costs nothing.
+- **What you do:** follow [docs/quickstart-http.md](docs/quickstart-http.md) from the start. Time yourself until a pull request that breaks your agent gets a blocking `AgentGate` check.
+- **What you send back:** open a [tester report](https://github.com/romit-23/AgentGate/issues/new?template=tester-report.yml) with your time, where you got stuck, and whether the [HTTP contract](docs/http-adapter.md) fit your agent. Getting stuck is a useful result too: it tells us what to fix. Please don't paste keys, private prompts or customer data.
+
+Every report is credited in the [results](docs/benchmarks/RESULTS.md) (with your GitHub handle, or anonymously if you prefer), and the problems you hit get fixed first.
+
+### Help maintain it (co-maintainers and code owners)
+
+We're looking for people who want to own a part of AgentGate over time. Areas where help is most useful:
+
+- **Statistics:** the paired bootstrap, power and the A/A and planted-regression tests (`agentgate/stats/`, `agentgate/validation/`).
+- **Adapters and integrations:** the HTTP adapter, a TypeScript client, GitLab CI (`agentgate/adapters/`, `action/`).
+- **Judges and evaluation:** a second provider, a better groundedness judge, labeling (`agentgate/scorers/`, `evals/`).
+- **Docs and onboarding:** the 30-minute guide, examples, error messages.
+- **The website:** sign-in, uploads and dashboards (`web/`, FastAPI + Jinja + HTMX).
+
+How it works: start with an issue or a small pull request (see [docs/TODO.md](docs/TODO.md) for open items). After a few merged pull requests in one area, you can be added to [CODEOWNERS](.github/CODEOWNERS) for that area, so pull requests there need your review. If you'd like to help, open a [help-maintain issue](https://github.com/romit-23/AgentGate/issues/new?template=help-maintain.yml) and say which area interests you.
+
+Before a pull request: `make lint` (ruff + mypy strict) and `make test` must pass. Unit tests make no real LLM or network calls (use fakes). Use conventional commits (`feat:`, `fix:`, `docs:`, ...).
 
 ## How is this different?
 

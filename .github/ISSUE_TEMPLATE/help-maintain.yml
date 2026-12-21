@@ -1,0 +1,34 @@
+name: I'd like to help maintain AgentGate
+description: Offer to help with an area of AgentGate, as a contributor and later a code owner.
+title: "Help maintain: "
+labels: ["help-maintain"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you! Start small: an issue or a pull request in the area you pick. After a few merged
+        pull requests there, you can be added to CODEOWNERS for that area.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Which area interests you?
+      multiple: true
+      options:
+        - Statistics (bootstrap, power, A/A and planted tests)
+        - Adapters and integrations (HTTP, TypeScript client, GitLab CI)
+        - Judges and evaluation (second provider, groundedness, labeling)
+        - Docs and onboarding
+        - Website (sign-in, uploads, dashboards)
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: background
+    attributes:
+      label: A little about you
+      description: Relevant experience, and links to work you'd like us to see (optional).
+  - type: textarea
+    id: first
+    attributes:
+      label: What would you like to start with?
+      description: An open item from docs/TODO.md, a bug you hit, or an idea.
