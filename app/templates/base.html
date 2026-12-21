@@ -3,17 +3,20 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <meta name="theme-color" content="#f6f4ef">
   <meta name="htmx-config" content='{"includeIndicatorStyles": false, "allowEval": false, "allowScriptTags": false}'>
   <title>{% block title %}AgentGate{% endblock %}</title>
+  <link rel="icon" href="/static/img/logo.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/static/style.css">
   <script src="/static/vendor/htmx-2.0.11.min.js" defer></script>
 </head>
 <body>
   <header class="site">
     <div class="wrap">
-      <a class="brand" href="/">AgentGate</a>
-      <span class="tagline">release gate for LLM agents</span>
-      <nav>
+      <a class="brand" href="/"><img src="/static/img/logo.svg" width="22" height="22" alt="">AgentGate</a>
+      <span class="tagline">Release gate for LLM agents</span>
+      <nav aria-label="Main">
         <a href="/">Versions</a>
         <a href="/docs">API</a>
       </nav>
