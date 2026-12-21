@@ -32,7 +32,7 @@ This repository's own system under test is a small LangGraph research assistant 
 > **Dashboard:** [agentgate-dashboard.pages.dev](https://agentgate-dashboard.pages.dev): every scored version, its verdict, and each run's metrics with confidence intervals (a snapshot exported 2026-12-05).
 > **Install:** the [AgentGate release gate](https://github.com/marketplace/actions/agentgate-release-gate) action on the GitHub Marketplace, and [`agentgate-ci`](https://pypi.org/project/agentgate-ci/) on PyPI.
 > **Demo video:** two minutes, with voiceover, below.
-> **Status (2026-12-13):** v0.3.0 is on `main`, not yet released (`agentgate-ci` 0.2.0 is on PyPI). No new paid runs in this repository since 2026-12-03 (its OpenAI credits ran out); the gate in your repository runs on [your own key](#bring-your-own-key), or on [none](#gate-your-own-agent-in-30-minutes).
+> **Status (2026-12-21):** v0.3.0 is the current release (`agentgate-ci` 0.3.0 on PyPI, action v0.3.0). No new paid runs in this repository since 2026-12-03 (its OpenAI credits ran out); the gate in your repository runs on [your own key](#bring-your-own-key), or on [none](#gate-your-own-agent-in-30-minutes).
 
 https://github.com/user-attachments/assets/51938f49-db1a-4804-ae3a-c64eb83273b0
 
@@ -205,7 +205,7 @@ jobs:
       LANGFUSE_PUBLIC_KEY: ${{ secrets.LANGFUSE_PUBLIC_KEY }}
       LANGFUSE_SECRET_KEY: ${{ secrets.LANGFUSE_SECRET_KEY }}
     steps:
-      - uses: romit-23/agentgate-action@v0   # the Marketplace listing; same as romit-23/AgentGate/action@v0.2.0
+      - uses: romit-23/agentgate-action@v0   # the Marketplace listing; same as romit-23/AgentGate/action@v0.3.0
         with:
           paths: agents/           # your agent's code and prompts (space-separated pathspecs)
           config: agentgate.yaml   # optional; also: repeats, fail-on-warn, no-cache, install-command, setup-command
@@ -282,7 +282,7 @@ Every run returns a `trajectory` (answer, tool calls, retrieved doc ids, tokens,
 
 ## Status and limits
 
-**Deployed:** the dashboard, as a static snapshot on Cloudflare Pages ([agentgate-dashboard.pages.dev](https://agentgate-dashboard.pages.dev)), the action on the GitHub Marketplace ([AgentGate release gate](https://github.com/marketplace/actions/agentgate-release-gate), v0.2.0), and the package `agentgate-ci` 0.2.0 on PyPI ([agentgate-ci on PyPI](https://pypi.org/project/agentgate-ci/)), released by `release.yml` through TestPyPI with trusted publishing (0.1.0 on 2026-12-05; 0.2.0 adds the optional `dashboard-url` upload). The website, with GitHub sign-in and per-repository dashboards, is at [agentgate-ci.pages.dev](https://agentgate-ci.pages.dev).
+**Deployed:** the dashboard, as a static snapshot on Cloudflare Pages ([agentgate-dashboard.pages.dev](https://agentgate-dashboard.pages.dev)), the action on the GitHub Marketplace ([AgentGate release gate](https://github.com/marketplace/actions/agentgate-release-gate), v0.3.0), and the package `agentgate-ci` 0.3.0 on PyPI ([agentgate-ci on PyPI](https://pypi.org/project/agentgate-ci/)), released by `release.yml` through TestPyPI with trusted publishing (0.1.0 on 2026-12-05; 0.2.0 adds the optional `dashboard-url` upload; 0.3.0 the HTTP adapter, `judge: none`, `init`, `doctor`, `power` and `edge-test`). The website, with GitHub sign-in and per-repository dashboards, is at [agentgate-ci.pages.dev](https://agentgate-ci.pages.dev).
 
 **Not done yet:** optionally, the Fly.io deployment (a live, self-updating dashboard). It's an owner step.
 

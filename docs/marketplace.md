@@ -23,6 +23,8 @@ Tag this repository (`v0.1.1`, …), update the `uses: romit-23/AgentGate/action
 
 **0.2.0:** adds the `dashboard-url` input (website phase 3), which only `action/action.yml` from v0.2.0 understands, so the wrapper's `uses:` line pins `v0.2.0`. Release order: tag `v0.2.0` here (PyPI through `release.yml`), then copy the three files to `romit-23/agentgate-action`, tag `v0.2.0`, move `v0`, and publish release v0.2.0 to the Marketplace. Never copy the wrapper ahead of the tag it pins.
 
+**0.3.0:** adds the `require-llm-key` input (judge-free mode, `judge: none`), which only `action/action.yml` from v0.3.0 understands, so the wrapper pins `v0.3.0`. Same release order: tag `v0.3.0` here, wait for `release.yml` to publish to PyPI, then copy the three files to `romit-23/agentgate-action`, tag `v0.3.0`, move `v0`, and publish release v0.3.0 to the Marketplace.
+
 ## Using the action from this repository directly
 
-`uses: romit-23/AgentGate/action@v0.2.0` works as well, without the Marketplace. It's the same action.
+`uses: romit-23/AgentGate/action@v0.3.0` works as well, without the Marketplace. It's the same action.

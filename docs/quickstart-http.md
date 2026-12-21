@@ -6,7 +6,7 @@ needs no LLM, no API key and no money: the gate runs in deterministic mode (`jud
 $0 budget). At the end, a pull request that breaks the agent gets a blocking `AgentGate` check.
 
 > **Needs agentgate-ci 0.3.0.** `agentgate init`, `judge: none` and the HTTP adapter are new in
-> 0.3.0. Until it is on PyPI, install from the repository instead (step 2).
+> 0.3.0. To try unreleased changes, install from the repository instead (step 2).
 
 | Step | What | Time |
 |---|---|---|
@@ -131,8 +131,8 @@ workflow:
 The result is one PR comment (updated on every push) and an `AgentGate` check. Make the check
 required in the branch protection rules, and `agentgate doctor` reports it as covered.
 
-> The action's v0.2.0 skips the gate when no LLM API key is set. Judge-free mode needs the
-> action release made for agentgate-ci 0.3.0.
+> The action's v0.2.0 skips the gate when no LLM API key is set. Judge-free mode needs action
+> v0.3.0 or later (`romit-23/agentgate-action@v0` points at it).
 
 ## 8. Your own agent and cases
 
