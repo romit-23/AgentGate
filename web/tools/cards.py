@@ -10,6 +10,7 @@ Chrome's canvas encodes the WebP, so no image library is needed.
 from __future__ import annotations
 
 import base64
+import importlib
 import tempfile
 from pathlib import Path
 
@@ -136,7 +137,8 @@ _TO_WEBP = """async (png) => {
 
 
 def main() -> None:
-    from playwright.sync_api import sync_playwright  # the e2e group; not a site dependency
+    # The e2e group, not a site dependency: loaded at run time so CI type-checks without it.
+    sync_playwright = importlib.import_module("playwright.sync_api").sync_playwright
 
     og, poster = STATIC / "img/og.png", STATIC / "img/poster.webp"
     with sync_playwright() as pw, tempfile.TemporaryDirectory() as tmp:
