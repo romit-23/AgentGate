@@ -177,7 +177,7 @@ The Pages site was re-exported with `WEB_APP_URL` set and deployed the same day 
 **Released (2026-12-06):** `agentgate-ci` 0.2.0 on PyPI (tag `v0.2.0`, `release.yml`) and the Marketplace wrapper v0.2.0 (`v0` moved), so the action's `dashboard-url` input is available to users.
 
 Still to do:
-- the org base-permission check. It needs an organization with the App installed and a second account whose access comes only from the base permission. The owner's account belongs to no organization, so it hasn't been run.
+- the org base-permission check. It needs an organization with the App installed and a second account whose access comes only from the base permission. The owner's account belongs to no organization, so it hasn't been run. Plan: [docs/plans/2026-12-06-org-base-permission-check.md](plans/2026-12-06-org-base-permission-check.md).
 
 The dynamic part of the website (sign-in, `/app`, webhooks, uploads) runs as one FastAPI function on **Vercel Hobby** ($0, no card, non-commercial use), with its own **Neon free** database. The static site stays on Cloudflare Pages. Every step below is the owner's; secrets go in `.env` and the Vercel project's environment only, never the repo or chat.
 
