@@ -32,7 +32,7 @@ This repository's own system under test is a small LangGraph research assistant 
 > **Dashboard:** [agentgate-dashboard.pages.dev](https://agentgate-dashboard.pages.dev): every scored version, its verdict, and each run's metrics with confidence intervals (a snapshot exported 2026-12-05).
 > **Install:** the [AgentGate release gate](https://github.com/marketplace/actions/agentgate-release-gate) action on the GitHub Marketplace, and [`agentgate-ci`](https://pypi.org/project/agentgate-ci/) on PyPI.
 > **Demo video:** two minutes, with voiceover, below.
-> **Help wanted:** 3 volunteers to gate their own agent in 30 minutes, and co-maintainers. See [Help wanted](#help-wanted-testers-and-co-maintainers).
+> **Help wanted:** 3 volunteers to gate their own agent in 30 minutes ([call for testers, issue #47](https://github.com/romit-23/AgentGate/issues/47)), and co-maintainers. See [Help wanted](#help-wanted-testers-and-co-maintainers).
 > **Status (2026-12-21):** v0.3.0 is the current release (`agentgate-ci` 0.3.0 on PyPI, action v0.3.0). No new paid runs in this repository since 2026-12-03 (its OpenAI credits ran out); the gate in your repository runs on [your own key](#bring-your-own-key), or on [none](#gate-your-own-agent-in-30-minutes).
 
 https://github.com/user-attachments/assets/51938f49-db1a-4804-ae3a-c64eb83273b0
@@ -91,7 +91,7 @@ AgentGate has one maintainer so far, and nobody outside this repository has gate
 
 ### Test it on your own agent (about 30 minutes, $0)
 
-The goal of v0.3.0 is that someone who has never seen AgentGate can gate their own agent in 30 minutes or less. We need **3 volunteers** to check whether that's true.
+The goal of v0.3.0 is that someone who has never seen AgentGate can gate their own agent in 30 minutes or less. We need **3 volunteers** to check whether that's true: see the pinned [call for testers (issue #47)](https://github.com/romit-23/AgentGate/issues/47), and ask questions there.
 
 - **You need:** an agent or chatbot you can run on your machine, in any language, that can answer over HTTP (or that you can wrap in a small HTTP server), plus Python 3.12, [uv](https://docs.astral.sh/uv/), git and Docker (or any Postgres 16). No API key and no LLM judge: the guide uses judge-free mode, so it costs nothing.
 - **What you do:** follow [docs/quickstart-http.md](docs/quickstart-http.md) from the start. Time yourself until a pull request that breaks your agent gets a blocking `AgentGate` check.
