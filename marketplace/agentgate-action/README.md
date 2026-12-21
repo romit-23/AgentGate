@@ -50,7 +50,7 @@ jobs:
       DATABASE_URL: ${{ secrets.AGENTGATE_DATABASE_URL || 'postgresql://agentgate:agentgate@localhost:5432/agentgate' }}
       OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
     steps:
-      - uses: romit-23/agentgate-action@v0.2.0
+      - uses: romit-23/agentgate-action@v0.3.0
         with:
           paths: my_agent/ prompts/   # what counts as "the agent"
 ```
@@ -70,6 +70,7 @@ The action checks out the PR's **base** itself and runs the gate from there, so 
 | `setup-command` | `uv run agentgate migrate` | Prepares the database: the gate's tables, plus your agent's own setup if it needs any (append with `&&`). Empty to skip. |
 | `python-version` | `3.12` | |
 | `github-token` | `github.token` | Needs `pull-requests: write` and `checks: write`. |
+| `require-llm-key` | `true` | From v0.3.0. `true` skips the gate when no OpenAI, Gemini or Anthropic key is set. Set `false` for a config with `judge: none` and an agent that needs no key. |
 | `dashboard-url` | empty (off) | From v0.2.0. The AgentGate website's address, to keep each verdict in a per-repository dashboard; needs `permissions: id-token: write`. See [Where to see your results](#where-to-see-your-results). |
 
 Outputs: `skipped`, `agent-changed`, `gate-exit-code` (0 pass or warn, 1 block, 2 no verdict).
