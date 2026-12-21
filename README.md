@@ -28,12 +28,14 @@ Regressed cases (pass → fail): gold-024, gold-028, gold-029, gold-038, gold-04
 
 This repository's own system under test is a small LangGraph research assistant over a synthetic "Northwind Cloud" knowledge base. The gate is the product.
 
-> **Website:** [agentgate-ci.pages.dev](https://agentgate-ci.pages.dev): what AgentGate does, the demo video, and GitHub sign-in for per-repository dashboards (the sign-in app goes live with its Vercel deploy; see [Where to see your results](marketplace/agentgate-action/README.md#where-to-see-your-results)).
+> **Website:** [agentgate-ci.pages.dev](https://agentgate-ci.pages.dev): what AgentGate does, the demo video, and GitHub sign-in for per-repository dashboards (see [Where to see your results](marketplace/agentgate-action/README.md#where-to-see-your-results)).
 > **Dashboard:** [agentgate-dashboard.pages.dev](https://agentgate-dashboard.pages.dev): every scored version, its verdict, and each run's metrics with confidence intervals (a snapshot exported 2026-12-05).
 > **Install:** the [AgentGate release gate](https://github.com/marketplace/actions/agentgate-release-gate) action on the GitHub Marketplace, and [`agentgate-ci`](https://pypi.org/project/agentgate-ci/) on PyPI.
 > **Demo video:** two minutes, with voiceover, below.
 > **Help wanted:** 3 volunteers to gate their own agent in 30 minutes ([call for testers, issue #47](https://github.com/romit-23/AgentGate/issues/47)), and co-maintainers. See [Help wanted](#help-wanted-testers-and-co-maintainers).
 > **Status (2026-12-21):** v0.3.0 is the current release (`agentgate-ci` 0.3.0 on PyPI, action v0.3.0). No new paid runs in this repository since 2026-12-03 (its OpenAI credits ran out); the gate in your repository runs on [your own key](#bring-your-own-key), or on [none](#gate-your-own-agent-in-30-minutes).
+
+[![The AgentGate homepage: "Stop shipping worse AI agents." above a drawing of PR #7, blocked at the merge gate when tool selection fell by 0.19, then passing after the fix](docs/images/website-home.png)](https://agentgate-ci.pages.dev)
 
 https://github.com/user-attachments/assets/51938f49-db1a-4804-ae3a-c64eb83273b0
 
