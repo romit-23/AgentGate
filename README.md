@@ -1,6 +1,39 @@
-# AgentGate
+<p align="center">
+  <a href="https://agentgate-ci.pages.dev">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="docs/images/logo-dark.svg">
+      <img src="docs/images/logo-light.svg" width="64" height="64" alt="AgentGate logo">
+    </picture>
+  </a>
+</p>
 
-**The merge gate you can trust for LLM agents.** AgentGate scores your agent's current version and the PR's version on the same cases, several times each, and blocks the merge only when quality, safety, cost or latency got worse by more than your threshold *and* by more than noise.
+<h1 align="center">AgentGate</h1>
+
+<p align="center"><b>The merge gate you can trust for LLM agents.</b><br>
+Blocks a pull request only when your agent got worse by more than your threshold <i>and</i> by more than noise.</p>
+
+<p align="center">
+  <a href="https://pypi.org/project/agentgate-ci/"><img alt="PyPI" src="https://img.shields.io/pypi/v/agentgate-ci?style=flat-square&label=pypi&labelColor=17181b&color=1c6a43"></a>
+  <a href="https://github.com/marketplace/actions/agentgate-release-gate"><img alt="GitHub Marketplace" src="https://img.shields.io/badge/marketplace-v0.3.0-1c6a43?style=flat-square&labelColor=17181b&logo=github&logoColor=f1efe9"></a>
+  <a href="https://github.com/romit-23/AgentGate/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/romit-23/AgentGate/ci.yml?branch=main&style=flat-square&label=ci&labelColor=17181b"></a>
+  <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-e7e4dc?style=flat-square&labelColor=17181b"></a>
+</p>
+
+<p align="center">
+  <a href="https://agentgate-ci.pages.dev"><b>Website</b></a> ·
+  <a href="https://agentgate-dashboard.pages.dev"><b>Live dashboard</b></a> ·
+  <a href="docs/quickstart-http.md"><b>30-minute guide</b></a> ·
+  <a href="#demo-video"><b>Demo video</b></a> ·
+  <a href="#help-wanted-testers-and-co-maintainers"><b>Help wanted</b></a>
+</p>
+
+<p align="center">
+  <a href="https://agentgate-ci.pages.dev"><img src="docs/images/website-home.png" width="860" alt="The AgentGate homepage: &quot;Stop shipping worse AI agents.&quot; above a drawing of PR #7, blocked at the merge gate when tool selection fell by 0.19, then passing after the fix"></a>
+</p>
+
+---
+
+AgentGate scores your agent's current version and the PR's version on the same cases, several times each, and blocks the merge only when quality, safety, cost or latency got worse by more than your threshold *and* by more than noise.
 It talks to any agent over HTTP, runs without an LLM judge or an API key if you want ($0), and measures its own false-block and catch rates.
 Use Langfuse, LangSmith or DeepEval for tracing and metrics; use AgentGate to decide whether the PR merges.
 
@@ -28,14 +61,9 @@ Regressed cases (pass → fail): gold-024, gold-028, gold-029, gold-038, gold-04
 
 This repository's own system under test is a small LangGraph research assistant over a synthetic "Northwind Cloud" knowledge base. The gate is the product.
 
-> **Website:** [agentgate-ci.pages.dev](https://agentgate-ci.pages.dev): what AgentGate does, the demo video, and GitHub sign-in for per-repository dashboards (see [Where to see your results](marketplace/agentgate-action/README.md#where-to-see-your-results)).
-> **Dashboard:** [agentgate-dashboard.pages.dev](https://agentgate-dashboard.pages.dev): every scored version, its verdict, and each run's metrics with confidence intervals (a snapshot exported 2026-12-05).
-> **Install:** the [AgentGate release gate](https://github.com/marketplace/actions/agentgate-release-gate) action on the GitHub Marketplace, and [`agentgate-ci`](https://pypi.org/project/agentgate-ci/) on PyPI.
-> **Demo video:** two minutes, with voiceover, below.
-> **Help wanted:** 3 volunteers to gate their own agent in 30 minutes ([call for testers, issue #47](https://github.com/romit-23/AgentGate/issues/47)), and co-maintainers. See [Help wanted](#help-wanted-testers-and-co-maintainers).
-> **Status (2026-12-21):** v0.3.0 is the current release (`agentgate-ci` 0.3.0 on PyPI, action v0.3.0). No new paid runs in this repository since 2026-12-03 (its OpenAI credits ran out); the gate in your repository runs on [your own key](#bring-your-own-key), or on [none](#gate-your-own-agent-in-30-minutes).
+### Demo video
 
-[![The AgentGate homepage: "Stop shipping worse AI agents." above a drawing of PR #7, blocked at the merge gate when tool selection fell by 0.19, then passing after the fix](docs/images/website-home.png)](https://agentgate-ci.pages.dev)
+Two minutes, with voiceover.
 
 https://github.com/user-attachments/assets/51938f49-db1a-4804-ae3a-c64eb83273b0
 
@@ -312,6 +340,8 @@ docker compose exec db psql -U agentgate -c 'SELECT session_id, to_addr, subject
 Every run returns a `trajectory` (answer, tool calls, retrieved doc ids, tokens, cost, latency, `trace_id`) and is stamped with a `version_id`: a hash of the prompt files, the agent's code, the model, and the tool and retrieval config. Runs stop with a typed error (`step_limit`, `timeout`, `token_budget`, `llm_error`), never a crash.
 
 ## Status and limits
+
+**Current release (2026-12-21):** v0.3.0: [`agentgate-ci` 0.3.0 on PyPI](https://pypi.org/project/agentgate-ci/) and the [GitHub Marketplace action](https://github.com/marketplace/actions/agentgate-release-gate) v0.3.0. The dashboard at [agentgate-dashboard.pages.dev](https://agentgate-dashboard.pages.dev) is a snapshot exported on 2026-12-05. Sign in at [agentgate-ci.pages.dev](https://agentgate-ci.pages.dev) to see dashboards for your own repositories ([how](marketplace/agentgate-action/README.md#where-to-see-your-results)).
 
 **Deployed:** the dashboard, as a static snapshot on Cloudflare Pages ([agentgate-dashboard.pages.dev](https://agentgate-dashboard.pages.dev)), the action on the GitHub Marketplace ([AgentGate release gate](https://github.com/marketplace/actions/agentgate-release-gate), v0.3.0), and the package `agentgate-ci` 0.3.0 on PyPI ([agentgate-ci on PyPI](https://pypi.org/project/agentgate-ci/)), released by `release.yml` through TestPyPI with trusted publishing (0.1.0 on 2026-12-05; 0.2.0 adds the optional `dashboard-url` upload; 0.3.0 the HTTP adapter, `judge: none`, `init`, `doctor`, `power` and `edge-test`). The website, with GitHub sign-in and per-repository dashboards, is at [agentgate-ci.pages.dev](https://agentgate-ci.pages.dev).
 
