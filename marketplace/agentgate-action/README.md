@@ -1,4 +1,36 @@
-# AgentGate release gate
+<p align="center">
+  <a href="https://agentgate-ci.pages.dev">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/romit-23/AgentGate/main/docs/images/logo-dark.svg">
+      <img src="https://raw.githubusercontent.com/romit-23/AgentGate/main/docs/images/logo-light.svg" width="64" height="64" alt="AgentGate logo">
+    </picture>
+  </a>
+</p>
+
+<h1 align="center">AgentGate release gate</h1>
+
+<p align="center"><b>The merge gate you can trust for LLM agents.</b><br>
+Blocks a pull request only when your agent got worse by more than your threshold <i>and</i> by more than noise.</p>
+
+<p align="center">
+  <a href="https://github.com/marketplace/actions/agentgate-release-gate"><img alt="GitHub Marketplace release" src="https://img.shields.io/github/v/release/romit-23/agentgate-action?style=flat-square&label=marketplace&labelColor=17181b&color=1c6a43&logo=github&logoColor=f1efe9"></a>
+  <a href="https://pypi.org/project/agentgate-ci/"><img alt="PyPI" src="https://img.shields.io/pypi/v/agentgate-ci?style=flat-square&label=pypi&labelColor=17181b&color=1c6a43"></a>
+  <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-e7e4dc?style=flat-square&labelColor=17181b"></a>
+</p>
+
+<p align="center">
+  <a href="https://agentgate-ci.pages.dev"><b>Website</b></a> ·
+  <a href="https://agentgate-dashboard.pages.dev"><b>Live dashboard</b></a> ·
+  <a href="https://github.com/romit-23/AgentGate/blob/main/docs/quickstart-http.md"><b>30-minute guide</b></a> ·
+  <a href="https://github.com/romit-23/AgentGate#demo-video"><b>Demo video</b></a> ·
+  <a href="https://github.com/romit-23/AgentGate"><b>Source and docs</b></a>
+</p>
+
+<p align="center">
+  <a href="https://agentgate-ci.pages.dev"><img src="https://raw.githubusercontent.com/romit-23/AgentGate/main/docs/images/website-home.png" width="860" alt="The AgentGate homepage: &quot;Stop shipping worse AI agents.&quot; above a drawing of PR #7, blocked at the merge gate when tool selection fell by 0.19, then passing after the fix"></a>
+</p>
+
+---
 
 A GitHub Action that stops a pull request from merging when it makes your LLM agent worse. On every PR that changes the agent, it scores the PR's version and the base's version on your golden dataset (and optionally an adversarial security suite), several repeats each. It compares the two with a paired bootstrap and posts **one updating PR comment** and an **`AgentGate` check**: ❌ block, ⚠️ warn, ✅ pass, or neutral when nothing could be compared.
 
