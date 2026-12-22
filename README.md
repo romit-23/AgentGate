@@ -14,7 +14,7 @@ Blocks a pull request only when your agent got worse by more than your threshold
 
 <p align="center">
   <a href="https://pypi.org/project/agentgate-ci/"><img alt="PyPI" src="https://img.shields.io/pypi/v/agentgate-ci?style=flat-square&label=pypi&labelColor=17181b&color=1c6a43"></a>
-  <a href="https://github.com/marketplace/actions/agentgate-release-gate"><img alt="GitHub Marketplace" src="https://img.shields.io/badge/marketplace-v0.3.0-1c6a43?style=flat-square&labelColor=17181b&logo=github&logoColor=f1efe9"></a>
+  <a href="https://github.com/marketplace/actions/agentgate-release-gate"><img alt="GitHub Marketplace" src="https://img.shields.io/github/v/release/romit-23/agentgate-action?style=flat-square&label=marketplace&labelColor=17181b&color=1c6a43&logo=github&logoColor=f1efe9"></a>
   <a href="https://github.com/romit-23/AgentGate/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/romit-23/AgentGate/ci.yml?branch=main&style=flat-square&label=ci&labelColor=17181b"></a>
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-e7e4dc?style=flat-square&labelColor=17181b"></a>
 </p>
@@ -264,7 +264,7 @@ jobs:
       LANGFUSE_PUBLIC_KEY: ${{ secrets.LANGFUSE_PUBLIC_KEY }}
       LANGFUSE_SECRET_KEY: ${{ secrets.LANGFUSE_SECRET_KEY }}
     steps:
-      - uses: romit-23/agentgate-action@v0   # the Marketplace listing; same as romit-23/AgentGate/action@v0.3.0
+      - uses: romit-23/agentgate-action@v0   # the Marketplace listing; same as romit-23/AgentGate/action@v0.3.1
         with:
           paths: agents/           # your agent's code and prompts (space-separated pathspecs)
           config: agentgate.yaml   # optional; also: repeats, fail-on-warn, no-cache, install-command, setup-command
@@ -341,9 +341,9 @@ Every run returns a `trajectory` (answer, tool calls, retrieved doc ids, tokens,
 
 ## Status and limits
 
-**Current release (2026-12-21):** v0.3.0: [`agentgate-ci` 0.3.0 on PyPI](https://pypi.org/project/agentgate-ci/) and the [GitHub Marketplace action](https://github.com/marketplace/actions/agentgate-release-gate) v0.3.0. The dashboard at [agentgate-dashboard.pages.dev](https://agentgate-dashboard.pages.dev) is a snapshot exported on 2026-12-05. Sign in at [agentgate-ci.pages.dev](https://agentgate-ci.pages.dev) to see dashboards for your own repositories ([how](marketplace/agentgate-action/README.md#where-to-see-your-results)).
+**Current release:** v0.3.1: [`agentgate-ci` 0.3.1 on PyPI](https://pypi.org/project/agentgate-ci/) and the [GitHub Marketplace action](https://github.com/marketplace/actions/agentgate-release-gate) v0.3.1. The dashboard at [agentgate-dashboard.pages.dev](https://agentgate-dashboard.pages.dev) is a snapshot exported on 2026-12-05. Sign in at [agentgate-ci.pages.dev](https://agentgate-ci.pages.dev) to see dashboards for your own repositories ([how](marketplace/agentgate-action/README.md#where-to-see-your-results)).
 
-**Deployed:** the dashboard, as a static snapshot on Cloudflare Pages ([agentgate-dashboard.pages.dev](https://agentgate-dashboard.pages.dev)), the action on the GitHub Marketplace ([AgentGate release gate](https://github.com/marketplace/actions/agentgate-release-gate), v0.3.0), and the package `agentgate-ci` 0.3.0 on PyPI ([agentgate-ci on PyPI](https://pypi.org/project/agentgate-ci/)), released by `release.yml` through TestPyPI with trusted publishing (0.1.0 on 2026-12-05; 0.2.0 adds the optional `dashboard-url` upload; 0.3.0 the HTTP adapter, `judge: none`, `init`, `doctor`, `power` and `edge-test`). The website, with GitHub sign-in and per-repository dashboards, is at [agentgate-ci.pages.dev](https://agentgate-ci.pages.dev).
+**Deployed:** the dashboard, as a static snapshot on Cloudflare Pages ([agentgate-dashboard.pages.dev](https://agentgate-dashboard.pages.dev)), the action on the GitHub Marketplace ([AgentGate release gate](https://github.com/marketplace/actions/agentgate-release-gate), v0.3.1), and the package `agentgate-ci` 0.3.1 on PyPI ([agentgate-ci on PyPI](https://pypi.org/project/agentgate-ci/)), released by `release.yml` through TestPyPI with trusted publishing (0.1.0 on 2026-12-05; 0.2.0 adds the optional `dashboard-url` upload; 0.3.0 the HTTP adapter, `judge: none`, `init`, `doctor`, `power` and `edge-test`; 0.3.1 only the PyPI description). The website, with GitHub sign-in and per-repository dashboards, is at [agentgate-ci.pages.dev](https://agentgate-ci.pages.dev).
 
 **Not done yet:** optionally, the Fly.io deployment (a live, self-updating dashboard). It's an owner step.
 
