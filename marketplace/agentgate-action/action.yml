@@ -80,7 +80,7 @@ runs:
   using: composite
   steps:
     - id: agentgate
-      uses: romit-23/AgentGate/action@v0.3.0
+      uses: romit-23/AgentGate/action@v0.3.1
       with:
         config: ${{ inputs.config }}
         repeats: ${{ inputs.repeats }}
