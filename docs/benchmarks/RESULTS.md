@@ -114,7 +114,7 @@ Keeping both (run B) gives the most accurate agent and the most trustworthy meas
 
 **Not yet established:**
 - **Agreement with human labels on groundedness.** M7 checked the judge against hand labels: correctness passes (κ 0.81), groundedness does not (κ 0.42, §7). The judge and the agent are both OpenAI models.
-- **A tight false-block rate and a tight catch rate.** M7 ran 4 A/A trials (0 blocked, §8; the PRD asks for 10) and 4 planted regressions (4 blocked, §9; the PRD asks for 5–8). Both samples are small.
+- **A tight false-block rate and a tight catch rate.** 0 of 10 A/A trials blocked (§8) and 5 of 5 planted regressions caught (§9). Both samples are small: the 95% bounds are up to 26% false blocks and at least 55% catches.
 - **Results beyond 50 synthetic cases.** Category CIs are wide (n = 5–20).
 
 ### Open recommendations
@@ -265,7 +265,7 @@ answer_correctness at other sizes (smallest drop blocked with 80% power):
 What it means: at the shipped size (50 cases × 3 repeats) the standard error of Δ is about
 0.014, so the significance bar (1.96 × 0.014 ≈ 0.027) is below the 0.05 threshold. The threshold,
 not the noise, decides what is caught: a true drop just over 0.05 is blocked about half the time,
-one of 0.06 or more at least 80% of the time. More cases or repeats barely help here; they matter
+and on answer_correctness it takes a true drop of 0.062 to be blocked 80% of the time. More cases or repeats barely help here; they matter
 below about 30 cases or with a single repeat. With no true change the simulated false-block rate
 is 0.0–0.1% (the A/A test measured 0 of 10, RESULTS.md §8).
 
