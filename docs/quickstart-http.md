@@ -100,7 +100,7 @@ without review.
 Rename the search tool, which is the kind of change a refactor makes by accident:
 
 ```bash
-sed -i 's/_tool_call("search",/_tool_call("lookup",/' agent.py
+sed -i.bak 's/_tool_call("search",/_tool_call("lookup",/' agent.py
 git commit -am "rename the search tool"
 agentgate run --baseline HEAD~1 --candidate HEAD
 ```
