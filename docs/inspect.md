@@ -70,6 +70,36 @@ The score fell by 0.250, more than the allowed 0.05, and the 95% CI `[−0.400, 
 Method: paired bootstrap over samples (epochs averaged first), 95% CI, 10000 resamples, seed 20261127 · blocks when Δ < −0.05 and the CI is below 0
 ```
 
+## A run with a real model
+
+Does it hold up on logs from a real model? We changed one thing, the prompt, and asked
+`llama3.1:8b` the same 200 maths questions twice. The baseline prompt asks it to solve the problem
+step by step. The candidate asks for only the final answer, which is much faster.
+
+| Result               | Step by step | Answer only | Δ      | 95% CI           | n   |
+|----------------------|--------------|-------------|--------|------------------|-----|
+| scored on both sides | 0.845        | 0.195       | −0.650 | [−0.715, −0.580] | 200 |
+
+**Blocked.** 132 questions got worse and 2 got better; 37 were right in both runs and 29 wrong in
+both. The answer-only run took 7 minutes instead of 118, but it lost most of the right answers. No
+sample errored in either run.
+
+- **Data:** 200 of the 1,319 questions in the [GSM8K](https://github.com/openai/grade-school-math)
+  test split, picked with `random.Random(20261230).sample(range(1319), 200)`.
+- **Model:** `llama3.1:8b` (4-bit, `Q4_K_M`) through Ollama on a laptop. Temperature 0, seed 1, at
+  most 1,024 tokens, one run per prompt.
+- **Prompts:** "Solve this maths problem step by step. End with one line 'ANSWER: \<number\>',
+  digits only." and "Give only the final answer to this maths problem, with no steps or
+  explanation. Reply with one line 'ANSWER: \<number\>', digits only." The question follows.
+- **Scorer:** Inspect's `match(numeric=True)`. Four step-by-step answers hit the token limit and
+  count as wrong.
+- The questions, the prompts and the allowed drop (the default, 0.05) were fixed before the runs.
+
+This is an easy case: nobody needs statistics to see a drop of 0.65. It shows that the command works
+on logs from a real model, not that it catches small drops; for those, see the simulation under
+[Limits](#limits). It is one model, one dataset and one run per prompt, so it doesn't say how much
+step-by-step prompts help in general.
+
 ## Read the report
 
 - **Verdict.** *Blocked*: the score fell by more than `--max-drop` and the whole interval is below
