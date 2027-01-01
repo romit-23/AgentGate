@@ -10,12 +10,9 @@ logs: no agent or model is run, so it needs no API key and costs nothing.
 AgentGate is a separate open-source tool, not part of Inspect. It mainly gates pull requests that
 change an LLM agent, but this command works on its own.
 
-> **Not released yet.** The command works from the next `agentgate-ci` release (after 0.3.1).
-> Until then, install from a clone of this repository: `pip install -e ".[inspect]"`.
-
 ## Install and run
 
-You need Python 3.12.
+You need Python 3.12 and `agentgate-ci` 0.4.0 or later.
 
 ```bash
 pip install "agentgate-ci[inspect]"

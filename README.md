@@ -221,7 +221,7 @@ Another provider is a config change (`gemini/…`, `anthropic/…`; the key is c
 | `agentgate doctor` | check CODEOWNERS, the required check, workflow safety, the judge pin | $0 |
 | `agentgate power --effect E` | power and smallest detectable drop for a dataset size | $0 |
 | `agentgate edge-test` | replay stored A/A runs through four gates | $0 |
-| `agentgate inspect-compare A.eval B.eval` | compare two [Inspect](https://inspect.aisi.org.uk) logs sample by sample ([guide](docs/inspect.md); from the next release) | $0 |
+| `agentgate inspect-compare A.eval B.eval` | compare two [Inspect](https://inspect.aisi.org.uk) logs sample by sample ([guide](docs/inspect.md)) | $0 |
 
 Commands that spend estimate first, ask before spending (or take `--yes`), and stop at `budget.max_usd_per_gate_run` per version scored. A run that hits the cap is `budget_exceeded` and can't become a baseline.
 
@@ -265,7 +265,7 @@ jobs:
       LANGFUSE_PUBLIC_KEY: ${{ secrets.LANGFUSE_PUBLIC_KEY }}
       LANGFUSE_SECRET_KEY: ${{ secrets.LANGFUSE_SECRET_KEY }}
     steps:
-      - uses: romit-23/agentgate-action@v0   # the Marketplace listing; same as romit-23/AgentGate/action@v0.3.1
+      - uses: romit-23/agentgate-action@v0   # the Marketplace listing; same as romit-23/AgentGate/action@v0.4.0
         with:
           paths: agents/           # your agent's code and prompts (space-separated pathspecs)
           config: agentgate.yaml   # optional; also: repeats, fail-on-warn, no-cache, install-command, setup-command
@@ -342,9 +342,9 @@ Every run returns a `trajectory` (answer, tool calls, retrieved doc ids, tokens,
 
 ## Status and limits
 
-**Current release:** v0.3.1: [`agentgate-ci` 0.3.1 on PyPI](https://pypi.org/project/agentgate-ci/) and the [GitHub Marketplace action](https://github.com/marketplace/actions/agentgate-release-gate) v0.3.1. The dashboard at [agentgate-dashboard.pages.dev](https://agentgate-dashboard.pages.dev) is a snapshot exported on 2026-12-05. Sign in at [agentgate-ci.pages.dev](https://agentgate-ci.pages.dev) to see dashboards for your own repositories ([how](marketplace/agentgate-action/README.md#where-to-see-your-results)).
+**Current release:** [`agentgate-ci` 0.4.0 on PyPI](https://pypi.org/project/agentgate-ci/). The [GitHub Marketplace action](https://github.com/marketplace/actions/agentgate-release-gate) has its own releases. The dashboard at [agentgate-dashboard.pages.dev](https://agentgate-dashboard.pages.dev) is a snapshot exported on 2026-12-05. Sign in at [agentgate-ci.pages.dev](https://agentgate-ci.pages.dev) to see dashboards for your own repositories ([how](marketplace/agentgate-action/README.md#where-to-see-your-results)).
 
-**Deployed:** the dashboard, as a static snapshot on Cloudflare Pages ([agentgate-dashboard.pages.dev](https://agentgate-dashboard.pages.dev)), the action on the GitHub Marketplace ([AgentGate release gate](https://github.com/marketplace/actions/agentgate-release-gate), v0.3.1), and the package `agentgate-ci` 0.3.1 on PyPI ([agentgate-ci on PyPI](https://pypi.org/project/agentgate-ci/)), released by `release.yml` through TestPyPI with trusted publishing (0.1.0 on 2026-12-05; 0.2.0 adds the optional `dashboard-url` upload; 0.3.0 the HTTP adapter, `judge: none`, `init`, `doctor`, `power` and `edge-test`; 0.3.1 only the PyPI description). The website, with GitHub sign-in and per-repository dashboards, is at [agentgate-ci.pages.dev](https://agentgate-ci.pages.dev).
+**Deployed:** the dashboard, as a static snapshot on Cloudflare Pages ([agentgate-dashboard.pages.dev](https://agentgate-dashboard.pages.dev)), the action on the GitHub Marketplace ([AgentGate release gate](https://github.com/marketplace/actions/agentgate-release-gate)), and the package `agentgate-ci` 0.4.0 on PyPI ([agentgate-ci on PyPI](https://pypi.org/project/agentgate-ci/)), released by `release.yml` through TestPyPI with trusted publishing (0.1.0 on 2026-12-05; 0.2.0 adds the optional `dashboard-url` upload; 0.3.0 the HTTP adapter, `judge: none`, `init`, `doctor`, `power` and `edge-test`; 0.4.0 `inspect-compare`; 0.3.1 was tagged but never published). The website, with GitHub sign-in and per-repository dashboards, is at [agentgate-ci.pages.dev](https://agentgate-ci.pages.dev).
 
 **Not done yet:** optionally, the Fly.io deployment (a live, self-updating dashboard). It's an owner step.
 
