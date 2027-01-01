@@ -221,6 +221,7 @@ Another provider is a config change (`gemini/…`, `anthropic/…`; the key is c
 | `agentgate doctor` | check CODEOWNERS, the required check, workflow safety, the judge pin | $0 |
 | `agentgate power --effect E` | power and smallest detectable drop for a dataset size | $0 |
 | `agentgate edge-test` | replay stored A/A runs through four gates | $0 |
+| `agentgate inspect-compare A.eval B.eval` | compare two [Inspect](https://inspect.aisi.org.uk) logs sample by sample ([guide](docs/inspect.md); from the next release) | $0 |
 
 Commands that spend estimate first, ask before spending (or take `--yes`), and stop at `budget.max_usd_per_gate_run` per version scored. A run that hits the cap is `budget_exceeded` and can't become a baseline.
 

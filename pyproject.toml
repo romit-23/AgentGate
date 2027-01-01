@@ -36,6 +36,12 @@ Issues = "https://github.com/romit-23/AgentGate/issues"
 [project.scripts]
 agentgate = "agentgate.cli:app"
 
+[project.optional-dependencies]
+# `agentgate inspect-compare` reads Inspect AI `.eval` logs; nothing else imports inspect_ai.
+inspect = [
+    "inspect-ai>=0.3.295",
+]
+
 [dependency-groups]
 # The reference agent (agents/) and the web app (app/): not in the wheel, which is `agentgate` only.
 agent = [
@@ -54,6 +60,7 @@ dev = [
     "pytest-cov>=5.0",
     "ruff>=0.6",
     "mypy>=1.11",
+    "inspect-ai>=0.3.295",  # tests of the `inspect` extra
     "types-PyYAML",
     "opentelemetry-sdk>=1.45.2",
 ]

@@ -23,6 +23,7 @@
 - `agentgate doctor`: check the repository's gate setup (CODEOWNERS, workflows, judge pin).
 - `agentgate edge-test`: replay stored A/A runs through four gates (false blocks, catch rates).
 - `agentgate power`: the gate's power and minimum detectable regression for a dataset size.
+- `agentgate inspect-compare BASELINE CANDIDATE`: compare two Inspect AI logs of the same task.
 - `agentgate _score` (hidden): the worker that scores one version for the gate.
 """
 
@@ -84,6 +85,7 @@ from agentgate.gate.planted import (  # noqa: E402
 )
 from agentgate.gate.planted import render_markdown as render_planted  # noqa: E402
 from agentgate.gate.versions import materialize  # noqa: E402
+from agentgate.inspect_logs import commands as inspect_commands  # noqa: E402
 from agentgate.load import commands as load_commands  # noqa: E402
 from agentgate.migrate import apply_gate_migrations  # noqa: E402
 from agentgate.provenance import git_sha, read_dataset  # noqa: E402
@@ -124,6 +126,7 @@ doctor_register(app)
 power_command.register(app)
 headtohead.register(app)
 init_register(app)
+inspect_commands.register(app)
 
 
 @app.callback()
