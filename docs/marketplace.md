@@ -25,8 +25,10 @@ Tag this repository (`v0.1.1`, …), update the `uses: romit-23/AgentGate/action
 
 **0.3.0:** adds the `require-llm-key` input (judge-free mode, `judge: none`), which only `action/action.yml` from v0.3.0 understands, so the wrapper pins `v0.3.0`. Same release order: tag `v0.3.0` here, wait for `release.yml` to publish to PyPI, then copy the three files to `romit-23/agentgate-action`, tag `v0.3.0`, move `v0`, and publish release v0.3.0 to the Marketplace.
 
-**0.3.1:** no code or input changes; it republishes the PyPI description with the new header and absolute links (PyPI freezes each release's description). The wrapper pins `v0.3.1` because the test requires it to match the package version. Same release order: tag `v0.3.1` here, wait for `release.yml` to publish to PyPI, then copy the three files to `romit-23/agentgate-action`, tag `v0.3.1`, move `v0`, and publish release v0.3.1 to the Marketplace.
+**0.3.1:** tagged on 2026-12-22 but never published: its `release.yml` run was not approved, and the wrapper stayed at v0.3.0. It had no code or input changes, only the new PyPI description, which 0.4.0 includes.
+
+**0.4.0:** adds the `agentgate inspect-compare` command and the `inspect` extra. No change to `action/` or its inputs. The wrapper pins `v0.4.0` because the test requires it to match the package version. Before tagging, reject the 0.3.1 run that is still waiting for approval: it holds the `release` concurrency group, so a new run would queue behind it. Then the same release order: tag `v0.4.0` here, wait for `release.yml` to publish to PyPI, then copy the three files to `romit-23/agentgate-action`, tag `v0.4.0`, move `v0`, and publish release v0.4.0 to the Marketplace.
 
 ## Using the action from this repository directly
 
-`uses: romit-23/AgentGate/action@v0.3.1` works as well, without the Marketplace. It's the same action.
+`uses: romit-23/AgentGate/action@v0.4.0` works as well, without the Marketplace. It's the same action.
