@@ -49,6 +49,12 @@ def _no_dotenv(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("inspect_ai._util.dotenv.find_dotenv", lambda **_: "")
 
 
+@pytest.fixture(autouse=True)
+def _no_tokenizer_download(monkeypatch: pytest.MonkeyPatch) -> None:
+    """mockllm counts the tokens of its input, and the first count downloads a tokenizer file."""
+    monkeypatch.setattr("inspect_ai.model._model.count_text_tokens", len)
+
+
 def sample(id: int | str = 1, value: Any = "C", epoch: int = 1, **fields: Any) -> EvalSample:
     data: dict[str, Any] = {
         "id": id,

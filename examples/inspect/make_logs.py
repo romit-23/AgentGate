@@ -34,7 +34,7 @@ from pathlib import Path
 
 from inspect_ai import Task, eval
 from inspect_ai.dataset import MemoryDataset, Sample
-from inspect_ai.model import ChatMessage, GenerateConfig, ModelOutput, get_model
+from inspect_ai.model import ChatMessage, GenerateConfig, ModelOutput, ModelUsage, get_model
 from inspect_ai.scorer import match
 from inspect_ai.solver import generate
 from inspect_ai.tool import ToolChoice, ToolInfo
@@ -80,7 +80,10 @@ def answer_from_plan(
         failed = question in fails
         if failed and crash:
             raise RuntimeError("the example candidate crashed on this question")
-        return ModelOutput.from_content("mockllm", str(targets[question] + int(failed)))
+        output = ModelOutput.from_content("mockllm", str(targets[question] + int(failed)))
+        # Without a usage, mockllm counts tokens, and that downloads a tokenizer file.
+        output.usage = ModelUsage()
+        return output
 
     return answer
 
